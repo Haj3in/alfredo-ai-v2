@@ -762,3 +762,16 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED. علت واقعی اختلال فعلی در محیط زنده هنوز اثبات نشده؛ پس از Deploy، گزارش مالک باید کدهای خطای واقعی را مشخص کند. دسترسی مستقیم به دیتابیس Production یا Runtime Logs Altare در این مرحله نداریم.
 - **Next:** Open PR, wait for Node.js 24/PostgreSQL 17 CI, fix any failures, then merge and verify Altare deployment and Telegram owner flow.
 - **Local sync:** پس از Merge و تنها با Working Tree تمیز: `git pull --rebase origin main`.
+
+
+## 2026-12-26T20:59:02.955Z (2026-12-26T22:59:02+02:00 Europe/Helsinki) — ChatGPT — نتیجه CI برای PR #6
+
+- **Status:** CI PASS on commit `59c48fb2ed671edbe094dba023de31bfce586363`; PR #6 open pending merge.
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/6
+- **Workflow:** GitHub Actions run `52007683002`; Node.js 24 and PostgreSQL 17 service container; `npm run check` completed successfully.
+- **Tests:** **42/42 PASS, 0 FAIL, 0 SKIPPED**. Includes live model catalog parsing/filtering, per-key catalog compatibility, model precedence and natural Alfredo invocation tests. PostgreSQL integration tests also passed.
+- **Warnings:** Existing Node `punycode` deprecation, PostgreSQL local trust warning, and GitHub workflow action Node 20 metadata warning did not fail CI.
+- **PR #5 correction:** PR #5 is merged on main at `7a4917e6c0ddd99da742c27b08b3ddfc90727d16`; the earlier entry saying PR #5 remained open was a point-in-time status and is now superseded.
+- **Deploy:** PR #6 not merged at this log entry; no production deployment for the dynamic catalog/diagnostic change.
+- **Next:** Merge PR #6 after confirming the green check, then verify Altare deploy and test owner flow with a real system key.
+- **Local sync:** After merge and only with a clean working tree: `git pull --rebase origin main`.
