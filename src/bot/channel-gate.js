@@ -81,20 +81,26 @@ export async function resolveTrackedJoin(bot, token) {
     );
     if (!result.rowCount) return null;
     const row = result.rows[0];
-    if (row.joined_user_id) return row.channel_url;
+    if (row.joined_user_id) {
+      await client.query('UPDATE channel_join_links SET clicks=clicks+1,updated_at=now() WHERE token=$1', [String(token)]);
+      return row.channel_url;
+    }
     let inviteLink = row.invite_link;
-    if (!inviteLink) {
+    const expiresAt = row.invite_expires_at ? new Date(row.invite_expires_at).getTime() : 0;
+    if (!inviteLink || expiresAt <= Date.now()) {
       const invite = await bot.api.createChatInviteLink(row.chat_id, {
         member_limit: 1,
         expire_date: Math.floor(Date.now() / 1000) + 24 * 60 * 60,
         name: `Alfredo-${row.user_id}`
       });
       inviteLink = invite.invite_link;
+      await client.query(
+        `UPDATE channel_join_links SET invite_link=$2,invite_expires_at=to_timestamp($3),clicks=clicks+1,updated_at=now() WHERE token=$1`,
+        [String(token), inviteLink, Math.floor(Date.now() / 1000) + 24 * 60 * 60]
+      );
+    } else {
+      await client.query('UPDATE channel_join_links SET clicks=clicks+1,updated_at=now() WHERE token=$1', [String(token)]);
     }
-    await client.query(
-      `UPDATE channel_join_links SET invite_link=$2,clicks=clicks+1,updated_at=now() WHERE token=$1`,
-      [String(token), inviteLink]
-    );
     return inviteLink;
   });
 }
@@ -111,6 +117,7 @@ export async function recordChannelMemberUpdate(update) {
     `UPDATE channel_join_links
         SET joined_user_id=$2,joined_username=$3,joined_first_name=$4,joined_at=now(),updated_at=now()
       WHERE invite_link=$1 AND joined_user_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM channel_join_links prior WHERE prior.channel_id=channel_join_links.channel_id AND prior.joined_user_id=$2)
       RETURNING channel_id`,
     [inviteLink, String(member.id), member.username || null, member.first_name || null]
   );
@@ -122,12 +129,15 @@ export async function getChannelStats(channelId = null) {
   const selected = channelId ? channels.filter((channel) => Number(channel.id) === Number(channelId)) : channels;
   const rows = [];
   for (const channel of selected) {
-    const members = await pool.query(
-      `SELECT joined_user_id,joined_username,joined_first_name,joined_at
-         FROM channel_join_links
-        WHERE channel_id=$1 AND joined_user_id IS NOT NULL
-        ORDER BY joined_at DESC LIMIT 50`, [channel.id]
-    );
+    let members = { rows: [] };
+    if (channelId) {
+      members = await pool.query(
+        `SELECT joined_user_id,joined_username,joined_first_name,joined_at
+           FROM channel_join_links
+          WHERE channel_id=$1 AND joined_user_id IS NOT NULL
+          ORDER BY joined_at DESC LIMIT 20`, [channel.id]
+      );
+    }
     rows.push({ ...channel, members: members.rows });
   }
   return rows;
