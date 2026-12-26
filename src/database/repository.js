@@ -82,6 +82,9 @@ export async function deleteUserData(userId) {
     await client.query("DELETE FROM quota_buckets WHERE (scope_type='user' AND scope_id=$1) OR (scope_type='member_group' AND scope_id LIKE '%:' || $1)", [id]);
     await client.query("DELETE FROM quota_minute_buckets WHERE (scope_type='user' AND scope_id=$1) OR (scope_type='member_group' AND scope_id LIKE '%:' || $1)", [id]);
     await client.query('DELETE FROM ai_usage WHERE user_id=$1', [id]);
+    // Other people's usage rows stay, but must no longer point at this account.
+    await client.query('UPDATE ai_usage SET key_owner_id=NULL WHERE key_owner_id=$1', [id]);
+    await client.query('DELETE FROM user_quota_exemptions WHERE user_id=$1', [id]);
     await client.query("DELETE FROM ad_delivery_counters WHERE scope_type='private' AND scope_id=$1", [id]);
     await client.query("DELETE FROM jobs WHERE job_type='ai_reply' AND payload->>'userId'=$1", [id]);
     await client.query('DELETE FROM broadcast_recipients WHERE chat_id=$1', [id]);

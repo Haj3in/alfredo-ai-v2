@@ -13,7 +13,7 @@ A clean, modular rewrite of the public Alfredo Telegram bot. This folder is inte
 - Direct group invocation by reply-to-bot, mention or Alfredo name aliases; optional conservative spontaneous participation (7% sampling, maximum 10 attempts/day/group, 180-second cooldown, and a model-level no-reply decision).
 - Memory/history scoped per private user or per group; private user memory is never loaded into group prompts.
 - AES-256-GCM encrypted per-user and per-group API key storage (maximum 5 keys per provider per user/group; maximum 100 system Gemini keys); token usage is measured from provider metadata or conservatively estimated when unavailable.
-- Gemini project pool with cooldown at project scope after 429, and OpenRouter fallback.
+- Gemini project pool with cooldown at project scope after 429, and an opt-in shared pool of user keys (off by default). OpenRouter is disabled.
 - Atomic daily and per-minute request quota reservation for user, group, member-in-group and global scopes; bounded pending queue per user/group.
 - Queue-backed AI generation and paced broadcast jobs.
 - Owner commands for Gemini pool, quota policy, forced channel gate, broadcasts and ads.
@@ -35,7 +35,7 @@ Gemini Developer API quota is project-scoped, not API-key-scoped. Add keys from 
 - Group conversations use `scope_type=group` and the group ID as `scope_id`. A group is not AI-enabled until an administrator explicitly binds it with `/bind`.
 - Personal memory is never injected into a group response.
 - In a group, only a group-scoped key is eligible; one member's personal key is never charged for another member's request.
-- API key plaintext is never stored, displayed back, or logged. Configure a strong `CREDENTIALS_ENCRYPTION_KEY` and keep backups of it separately from the database. The shared Gemini pool is managed through the owner panel so each credential can be tied to a project and cooled down correctly. `OPENROUTER_API_KEY` is an optional environment fallback; user/group OpenRouter credentials can also be stored encrypted.
+- API key plaintext is never stored, displayed back, or logged. Configure a strong `CREDENTIALS_ENCRYPTION_KEY` and keep backups of it separately from the database. The shared Gemini pool is managed through the owner panel so each credential can be tied to a project and cooled down correctly. `OPENROUTER_API_KEY` is no longer read.
 
 ## Persian guides
 
@@ -90,13 +90,12 @@ A daily request, daily token or per-minute limit of `0` is treated as unlimited 
 
 - `/start` — onboarding
 - `/settings` — personal tone and key setup
-- `/setapikey GEMINI_KEY GOOGLE_PROJECT_ID` — personal Gemini key (project ID required for correct quota rotation)
-- `/setopenrouter OPENROUTER_KEY` — personal OpenRouter key
+- `/geminikey KEY` (or just paste the key) — personal Gemini key; the owner's key joins the system pool
+- `/shareapi on|off` — opt a personal key in or out of the shared pool
 - `/mykeys` and `/delapikey ID` — list/remove personal keys
 - `/setgroupapikey CHAT_ID GEMINI_KEY GOOGLE_PROJECT_ID`, `/groupkeys CHAT_ID` and `/delgroupkey CHAT_ID KEY_ID` — group admin's dedicated Gemini key (configured in private chat)
 - `/usage` — quota use
 - `/remember text`, `/memory`, `/forget [MEMORY_ID]` — memory controls
-- `/ads off` and `/ads on` — ad preference
 - `/deleteaccount` — request full deletion of personal data
 
 ## Deployment limitation
@@ -116,5 +115,7 @@ This is the first runnable foundation, not a fully audited public launch. Before
 7. Complete rate-limit and data deletion policy, privacy notice and a load test before public announcement.
 
 ## Tests
+
+`TEST_DATABASE_URL=postgres://…/alfredo_test npm test` also runs the PostgreSQL integration tests; it **drops the public schema** of that database, so use a disposable one. Without it they are skipped.
 
 `npm test` uses Node's built-in test runner and covers key encryption, invocation detection, tone profiles, tenant scoping, and direct-versus-spontaneous classification without needing external API calls. PostgreSQL integration tests are a release gate, not implied by unit tests.

@@ -1,6 +1,8 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { env } from '../config/env.js';
 import { pool, withTransaction } from '../database/pool.js';
+import { isQuotaExempt } from './exemptions.js';
+import { getActiveSubscription } from '../subscriptions/service.js';
 
 function dayKey(timeZone = 'Asia/Tehran', date = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -32,6 +34,33 @@ async function getPolicy(client, scopeType, scopeId, defaults, defaultPerMinute,
   return created.rows[0];
 }
 
+// 0 means "unlimited" in policies, so an upgrade must never turn it into a cap.
+const raise = (base, plan) => (base === 0 || plan === null || plan === undefined ? base : Math.max(base, Number(plan)));
+
+/**
+ * Effective limits for one scope. Priority for personal scopes:
+ * owner/exemption > active subscription > admin policy, override or default.
+ * Global and group scopes are never affected by either.
+ */
+function effectiveLimits(scopeType, policy, override, { exempt, subscription }) {
+  let requests = override === null || override === undefined ? Number(policy.daily_requests) : Number(override);
+  let tokens = Number(policy.daily_tokens);
+  let perMinute = Number(policy.per_minute);
+  if (exempt && (scopeType === 'user' || scopeType === 'member_group')) return { requests: 0, tokens: 0, perMinute: 0 };
+  if (subscription && scopeType === 'user') {
+    requests = raise(requests, subscription.daily_requests);
+    tokens = raise(tokens, subscription.daily_tokens);
+    perMinute = raise(perMinute, subscription.per_minute);
+  }
+  return { requests, tokens, perMinute };
+}
+
+async function getEntitlement(userId, db) {
+  const exempt = await isQuotaExempt(userId, db);
+  const subscription = exempt ? null : await getActiveSubscription(userId, db);
+  return { exempt, subscription };
+}
+
 export async function reserveQuota({ userId, chatId, chatType, userOverride = null, groupOverride = null, memberGroupOverride = null, estimatedTokens = 1000 }) {
   const globalPolicy = await pool.query(`SELECT value FROM global_settings WHERE key='quota_defaults'`);
   const defaults = globalPolicy.rows[0]?.value || {};
@@ -51,11 +80,12 @@ export async function reserveQuota({ userId, chatId, chatType, userOverride = nu
   const id = randomUUID();
 
   await withTransaction(async (client) => {
+    const entitlement = await getEntitlement(userId, client);
     for (const scope of scopes) {
       await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [lockNumber(scope.type, scope.id, today)]);
       const policy = await getPolicy(client, scope.type, scope.id, scope.defaultLimit, scope.defaultPerMinute, timezone);
-      const requestLimit = scope.override === null || scope.override === undefined
-        ? Number(policy.daily_requests) : Number(scope.override);
+      const limits = effectiveLimits(scope.type, policy, scope.override, entitlement);
+      const requestLimit = limits.requests;
       await client.query(
         `INSERT INTO quota_buckets(scope_type, scope_id, bucket_day)
          VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
@@ -73,11 +103,11 @@ export async function reserveQuota({ userId, chatId, chatType, userOverride = nu
         const error = new Error(`سهمیه روزانه ${scope.type} تکمیل شده است.`);
         error.code = 'QUOTA_EXCEEDED'; error.scope = { ...scope, limit: requestLimit }; throw error;
       }
-      if (Number(policy.daily_tokens) > 0 && usedTokens + tokenEstimate > Number(policy.daily_tokens)) {
+      if (limits.tokens > 0 && usedTokens + tokenEstimate > limits.tokens) {
         const error = new Error(`سهمیه توکن روزانه ${scope.type} تکمیل شده است.`);
         error.code = 'QUOTA_EXCEEDED'; error.scope = scope; throw error;
       }
-      if (Number(policy.per_minute) > 0) {
+      if (limits.perMinute > 0) {
         await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [lockNumber(scope.type, scope.id, minute.toISOString())]);
         await client.query(
           `INSERT INTO quota_minute_buckets(scope_type,scope_id,bucket_minute)
@@ -87,7 +117,7 @@ export async function reserveQuota({ userId, chatId, chatType, userOverride = nu
           `SELECT requests_used FROM quota_minute_buckets WHERE scope_type=$1 AND scope_id=$2 AND bucket_minute=$3 FOR UPDATE`,
           [scope.type, scope.id, minute]
         );
-        if (Number(minuteRow.rows[0].requests_used) >= Number(policy.per_minute)) {
+        if (Number(minuteRow.rows[0].requests_used) >= limits.perMinute) {
           const error = new Error(`محدودیت درخواست در دقیقه برای ${scope.type} تکمیل شده است.`);
           error.code = 'QUOTA_EXCEEDED'; error.scope = scope; throw error;
         }
@@ -132,21 +162,22 @@ export async function finishQuota(reservation, { commit, tokens = 0 } = {}) {
   });
 }
 
-export async function getUsage({ userId, chatId = null, chatType = 'private' }) {
+export async function getUsage({ userId, chatId = null, chatType = 'private', userOverride = null, groupOverride = null, memberGroupOverride = null }) {
   const defaultsResult = await pool.query(`SELECT value FROM global_settings WHERE key='quota_defaults'`);
   const defaults = defaultsResult.rows[0]?.value || {};
   const timezone = defaults.timezone || 'Asia/Tehran';
   const today = dayKey(timezone);
+  const entitlement = await getEntitlement(userId, pool);
   const scopes = [
-    ['global', 'platform', Number(defaults.global_daily ?? env.defaultGlobalDailyLimit)],
-    ['user', String(userId), Number(defaults.user_daily ?? env.defaultUserDailyLimit)],
+    ['global', 'platform', null, Number(defaults.global_daily ?? env.defaultGlobalDailyLimit), Number(defaults.global_rpm ?? env.defaultGlobalRpm)],
+    ['user', String(userId), userOverride, Number(defaults.user_daily ?? env.defaultUserDailyLimit), Number(defaults.user_rpm ?? env.defaultUserRpm)],
     ...(chatType === 'private' ? [] : [
-      ['group', String(chatId), Number(defaults.group_daily ?? env.defaultGroupDailyLimit)],
-      ['member_group', `${chatId}:${userId}`, Number(defaults.member_group_daily ?? env.defaultMemberGroupDailyLimit)]
+      ['group', String(chatId), groupOverride, Number(defaults.group_daily ?? env.defaultGroupDailyLimit), Number(defaults.group_rpm ?? env.defaultGroupRpm)],
+      ['member_group', `${chatId}:${userId}`, memberGroupOverride, Number(defaults.member_group_daily ?? env.defaultMemberGroupDailyLimit), Number(defaults.member_group_rpm ?? env.defaultMemberGroupRpm)]
     ])
   ];
   const rows = [];
-  for (const [type, id, fallbackLimit] of scopes) {
+  for (const [type, id, override, fallbackLimit, fallbackPerMinute] of scopes) {
     const result = await pool.query(
       `SELECT COALESCE(b.requests_used,0)::int AS requests_used,
               COALESCE(b.requests_reserved,0)::int AS requests_reserved,
@@ -158,17 +189,24 @@ export async function getUsage({ userId, chatId = null, chatType = 'private' }) 
       [type, id, today]
     );
     const row = result.rows[0];
+    const limits = effectiveLimits(type, {
+      daily_requests: row?.daily_requests ?? fallbackLimit,
+      daily_tokens: row?.daily_tokens ?? 0,
+      per_minute: row?.per_minute ?? fallbackPerMinute
+    }, override, entitlement);
     rows.push({
       scope: type,
       used: Number(row?.requests_used || 0),
       reserved: Number(row?.requests_reserved || 0),
-      limit: row?.daily_requests === null || row?.daily_requests === undefined ? fallbackLimit : Number(row.daily_requests),
+      limit: limits.requests,
       tokens: Number(row?.tokens_used || 0),
-      tokenLimit: Number(row?.daily_tokens || 0),
-      perMinute: Number(row?.per_minute ?? (type === 'global' ? env.defaultGlobalRpm : type === 'user' ? env.defaultUserRpm : type === 'group' ? env.defaultGroupRpm : env.defaultMemberGroupRpm))
+      tokenLimit: limits.tokens,
+      perMinute: limits.perMinute,
+      exempt: entitlement.exempt && (type === 'user' || type === 'member_group')
     });
   }
-  return rows;
+  const account = entitlement.exempt ? 'exempt' : entitlement.subscription ? 'subscription' : 'regular';
+  return { account, subscription: entitlement.subscription, rows };
 }
 
 

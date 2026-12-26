@@ -5,6 +5,8 @@ import { isAddressingAlfredo, shouldQueueGroupAI, resolveGroupInvocation } from 
 import { TONE_PROFILES, normalizeToneProfile, buildPersonalityPrompt } from '../src/personality/profiles.js';
 import { conversationScope } from '../src/memory/scopes.js';
 
+import { verifyGeminiKey, requestGemini } from '../src/ai/providers/gemini.js';
+
 const key = Buffer.alloc(32, 7).toString('base64');
 
 test('AES-256-GCM credential encryption round trips and does not store plaintext', () => {
@@ -64,4 +66,18 @@ test('spontaneous group participation is separately classified and respects seri
   assert.equal(resolveGroupInvocation({ message: serious, autoEnabled: true, random: () => 0.01 }), null);
   const medical = { ...ordinary, text: 'یکی از بچه‌ها به خاطر بیماری سخت توی بیمارستان بستری شده' };
   assert.equal(resolveGroupInvocation({ message: medical, autoEnabled: true, random: () => 0.01 }), null);
+});
+
+test('Gemini key check maps provider answers without spending generation quota', async () => {
+  const check = (status) => verifyGeminiKey('k', { fetchImpl: async () => ({ ok: status === 200, status }) });
+  assert.equal(await check(200), 'valid');
+  assert.equal(await check(400), 'invalid');
+  assert.equal(await check(503), 'unknown');
+});
+
+test('a bad Gemini key answered with HTTP 400 is treated as invalid and never echoed', async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async () => new Response('API key not valid: secret-key-123', { status: 400 });
+  await assert.rejects(requestGemini({ apiKey: 'secret-key-123', messages: [] }), (error) => error.status === 401 && !error.message.includes('secret-key-123'));
 });

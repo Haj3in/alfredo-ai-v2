@@ -93,8 +93,8 @@ export async function setQuotaPolicy({ scopeType, scopeId, dailyRequests, dailyT
   );
 }
 
-export async function addSystemGeminiKey({ projectId, apiKey, model = null, label = 'Gemini project' }) {
-  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(String(projectId || ''))) throw new Error('شناسه پروژه گوگل معتبر نیست.');
+export async function addSystemGeminiKey({ projectId = null, apiKey, model = null, label = 'Gemini project' }) {
+  if (projectId && !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(String(projectId))) throw new Error('شناسه پروژه گوگل معتبر نیست.');
   if (!String(apiKey || '').trim() || String(apiKey).length < 12) throw new Error('کلید Gemini معتبر نیست.');
   const encrypted = encryptSecret(apiKey, env.encryptionKey);
   return withTransaction(async (client) => {
