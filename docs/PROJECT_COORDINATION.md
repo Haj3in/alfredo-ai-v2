@@ -360,15 +360,30 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - برای App Hosting از npm start استفاده می‌شود، نه اجرای Docker Compose/Caddy.
 - مسیر Health: /health و پاسخ سالم مورد انتظار شامل status: ok و database: connected است.
 
-### مواردی که هنوز انجام نشده‌اند
+### وضعیت عملیاتی پس از اولین تلاش Deploy — ۲۶ دسامبر ۲۰۲۶
 
-- App در Altare ساخته نشده است.
-- GitHub به Altare متصل نشده است.
-- PostgreSQL مدیریت‌شده ساخته/متصل نشده است.
-- Environment Variables در Altare ثبت نشده‌اند.
-- Deploy واقعی انجام نشده است.
+- App با نام Alfredo AI در Altare ساخته شده است.
+- مخزن Haj3in/alfredo-ai-v2 و شاخه main به Altare متصل شده‌اند.
+- Region انتخاب‌شده: Amsterdam, Netherlands.
+- Runtime انتخاب‌شده: Node.js 24.
+- Start command: npm start.
+- منابع App طبق صفحه Review: 4 GiB RAM، 125% CPU و 15 GiB Disk؛ این انتخاب تمام سهمیه App تیم را مصرف می‌کند.
+- Altare سورس را از Commit ab79329 دریافت کرده و عبارت Deployed را گزارش کرده است.
+- فرآیند Node.js بلافاصله در validateEnvironment متوقف شده؛ علت، نبود متغیرهای DATABASE_URL، PUBLIC_BASE_URL، BOT_TOKEN، BOT_OWNER_ID، TELEGRAM_WEBHOOK_SECRET و CREDENTIALS_ENCRYPTION_KEY است.
+- این لاگ به معنی خرابی کد یا شکست دریافت/Build سورس نیست؛ Deploy پلتفرم انجام شده اما اپلیکیشن هنوز Runtime سالم ندارد و احتمالاً در حال Restart مجدد است.
+- PostgreSQL مدیریت‌شده هنوز ساخته یا به App متصل نشده است.
+- Environment Variables و Secrets هنوز تنظیم نشده‌اند.
 - Telegram Webhook واقعی ثبت و آزمایش نشده است.
 - تماس واقعی Gemini/OpenRouter تست نشده است.
+
+### کارهای عملیاتی باقی‌مانده
+
+- ساخت PostgreSQL 17 در Storage → Postgres با کوچک‌ترین اندازه مجاز پلن رایگان.
+- اتصال PostgreSQL به App از گزینه Connect to an app تا Altare متغیرهای DATABASE_URL و PGSSLMODE=require را تزریق و App را redeploy کند.
+- افزودن BOT_TOKEN، BOT_OWNER_ID، TELEGRAM_WEBHOOK_SECRET، CREDENTIALS_ENCRYPTION_KEY و PUBLIC_BASE_URL در App → Deployments → Settings → Variables.
+- استفاده از URL واقعی HTTPS نمایش‌داده‌شده در Overview/Network به‌عنوان PUBLIC_BASE_URL؛ URL نباید حدس زده شود.
+- بررسی Runtime Logs و مسیر /health پس از redeploy؛ انتظار status=ok و database=connected.
+- ثبت و تست Telegram Webhook و سپس تست تماس واقعی AI.
 
 ### لینک‌های عملیاتی
 
@@ -554,3 +569,16 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED — هنوز App در Altare ساخته نشده است.
 - **Next:** کاربر در Altare → Apps، ساخت App از GitHub را ادامه دهد؛ قبل از تغییر محلی بعدی سند را با git pull --rebase origin main دریافت کند.
 - **Local sync:** بله؛ این commit از سمت GitHub ثبت شده و Working Copy محلی کاربر باید به‌روزرسانی شود.
+
+
+## 2026-12-26T20:37:24+02:00 — User + ChatGPT — ثبت نتیجه اولین Deploy روی Altare
+
+- **Status:** APPLIED (operational event documented; no application source change)
+- **Commit/Branch:** main; بر اساس Altare logs ارائه‌شده توسط کاربر، سورس از commit ab79329 دریافت و Deploy پلتفرم گزارش شده است.
+- **Files:** docs/PROJECT_COORDINATION.md
+- **Change:** وضعیت استقرار به‌روز شد: App ساخته و به مخزن متصل است؛ Node.js 24 اجرا می‌شود اما اعتبارسنجی Environment به‌دلیل نبود DATABASE_URL، PUBLIC_BASE_URL، BOT_TOKEN، BOT_OWNER_ID، TELEGRAM_WEBHOOK_SECRET و CREDENTIALS_ENCRYPTION_KEY برنامه را متوقف کرده است. وضعیت PostgreSQL، متغیرهای محرمانه و Webhook به‌عنوان کارهای باز ثبت شدند.
+- **Reason:** هماهنگ‌کردن مرجع مشترک با رخداد عملی واقعی و جلوگیری از اینکه عامل بعدی تصور کند App هنوز ساخته نشده یا Deploy سالم است.
+- **Tests:** فقط لاگ واقعی Altare بررسی شد؛ تست نرم‌افزاری یا PostgreSQL Integration در این مرحله اجرا نشده است.
+- **Deploy:** PLATFORM DEPLOY REPORTED SUCCESS; APPLICATION PROCESS EXITED WITH CODE 1 — NOT HEALTHY / NOT PRODUCTION.
+- **Next:** ساخت PostgreSQL، اتصال آن به App، ثبت Secrets و PUBLIC_BASE_URL، سپس بررسی /health.
+- **Local sync:** بله؛ این مستند از GitHub به‌روزرسانی شد. پیش از تغییر محلی بعدی، در صورت تمیزبودن Working Tree، git pull --rebase origin main اجرا شود.
