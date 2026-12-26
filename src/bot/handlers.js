@@ -758,6 +758,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       return show(screen.text, screen.keyboard);
     }
     if (data.startsWith('owner:model:pick:') || data.startsWith('owner:model:set:')) {
+      await ctx.answerCallbackQuery({ text: 'در حال آزمایش مدل با Google...' }).catch(() => {});
       let model = null;
       if (data.startsWith('owner:model:pick:')) {
         const index = Number(data.slice('owner:model:pick:'.length));
