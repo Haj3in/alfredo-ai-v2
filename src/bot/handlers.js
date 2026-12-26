@@ -422,9 +422,9 @@ async function ownerGeminiModelScreen(page = 0, notice = '') {
       const limits = [
         item.inputTokenLimit ? `ورودی ${Number(item.inputTokenLimit).toLocaleString('en-US')}` : null,
         item.outputTokenLimit ? `خروجی ${Number(item.outputTokenLimit).toLocaleString('en-US')}` : null
-      ].filter(Boolean).join(' · ');
+      ].filter(Boolean).join('\n');
       const status = item.selectable === true ? '✅ قابل انتخاب برای چت' : '🔒 فقط قابلیت‌های دیگر';
-      const description = String(item.description || '').replace(/\\s+/g, ' ').slice(0, 105);
+      const description = String(item.description || '').replace(/\s+/g, ' ').slice(0, 105);
       return [
         `${isSelected ? '⭐ ' : ''}<b>${esc(item.displayName || item.id)}</b>`,
         `<code>${esc(item.id)}</code>`,
@@ -432,13 +432,13 @@ async function ownerGeminiModelScreen(page = 0, notice = '') {
         limits ? esc(limits) : '',
         `روش‌ها: ${esc(methods)}`,
         description ? esc(description) : ''
-      ].filter(Boolean).join('\\n');
+      ].filter(Boolean).join('\n');
     }));
     if (!selectableCount) lines.push('', 'هیچ مدل دارای generateContent در کلیدهای سیستمی پیدا نشد.');
   }
   lines.push('', '<i>فهرست از API اصلی Google و با صفحه‌بندی دریافت می‌شود. مدل‌های مخصوص صوت، Live، تصویر و embedding هم در فهرست دیده می‌شوند، اما فقط مدل‌های دارای generateContent برای انتخاب چت فعال‌اند. انتخاب مدل با تست واقعی و کوتاه انجام می‌شود.</i>');
   return {
-    text: lines.join('\\n'),
+    text: lines.join('\n'),
     keyboard: ownerGeminiModelsKeyboard(models, selectedModel, page)
   };
 }
