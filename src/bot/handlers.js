@@ -12,7 +12,7 @@ import { FLAGS, isFeatureEnabled, setFeatureFlag } from '../features/flags.js';
 import { setQuotaExemption, listQuotaExemptions } from '../quotas/exemptions.js';
 import { getUsage } from '../quotas/manager.js';
 import { enqueueJob } from '../queue/repository.js';
-import { userPassesChannelGate, addRequiredChannel, removeRequiredChannel, listRequiredChannels, getChannelStats, recordChannelMemberUpdate } from './channel-gate.js';
+import { userPassesChannelGate, addRequiredChannel, removeRequiredChannel, listRequiredChannels, getChannelStats, recordChannelMemberUpdate, setRequiredChannelEnabled } from './channel-gate.js';
 import { startKeyboard, toneKeyboard, ownerKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard } from './keyboards.js';
 import { esc, HTML } from './html.js';
 import * as T from './texts.js';
@@ -286,13 +286,20 @@ async function ownerCommand(ctx, text) {
     let parsedChannelUrl;
     try { parsedChannelUrl = new URL(channelUrl); } catch { return ctx.reply('لینک کانال معتبر نیست.'); }
     if (parsedChannelUrl.protocol !== 'https:' || !['t.me', 'telegram.me'].includes(parsedChannelUrl.hostname.toLowerCase())) return ctx.reply('لینک کانال باید از دامنه t.me باشد.');
+    const chat = await ctx.api.getChat(channelId).catch(() => null);
+    if (!chat || chat.type !== 'channel') return ctx.reply('کانال پیدا نشد یا شناسه متعلق به کانال نیست.');
     if (mode === 'on') {
       const me = await ctx.api.getMe();
-      const botMember = await ctx.api.getChatMember(channelId, me.id).catch(() => null);
-      if (!botMember || !['creator', 'administrator'].includes(botMember.status)) return ctx.reply('قبل از فعال‌سازی قفل، Alfredo را در کانال اجباری ادمین کن تا بتواند عضویت کاربران را بررسی کند.');
+      const botMember = await ctx.api.getChatMember(chat.id, me.id).catch(() => null);
+      if (!botMember || !['creator', 'administrator'].includes(botMember.status) || botMember.can_invite_users === false) {
+        return ctx.reply('Alfredo باید در کانال ادمین باشد و اجازه ساخت لینک دعوت داشته باشد.');
+      }
+      const row = await addRequiredChannel({ chatId: chat.id, title: chat.title || channelId, channelUrl });
+      return ctx.reply(`قفل کانال «${esc(row.title)}» فعال شد. شناسه: <code>#${row.id}</code>`, HTML);
     }
-    const value = await setChannelGate({ enabled: mode === 'on', channelId, channelUrl });
-    return ctx.reply(`قفل کانال ${value.enabled ? 'فعال' : 'غیرفعال'} شد.`);
+    const changed = await setRequiredChannelEnabled(chat.id, false);
+    await setChannelGate({ enabled: false, channelId: String(chat.id), channelUrl });
+    return ctx.reply(changed ? 'قفل این کانال غیرفعال شد.' : 'این کانال در فهرست چندکاناله نبود؛ تنظیم قدیمی غیرفعال شد.');
   }
   if (command === '/geminikey') {
     const [action, ...args] = parts;
