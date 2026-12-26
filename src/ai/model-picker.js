@@ -3,6 +3,7 @@ import { pool } from '../database/pool.js';
 import { getPlatformAiSettings } from './model-settings.js';
 import { refreshSystemGeminiModelCatalog } from './model-catalog.js';
 import { requestOpenRouter, requestManageIt } from './providers/openrouter.js';
+import { AI_PROVIDERS, MANAGEIT_MODELS, normalizeOpenRouterModels } from './model-definitions.js';
 
 export const AI_PROVIDERS = Object.freeze({
   openrouter: { label: 'OpenRouter', envKey: 'openRouterApiKey', modelSetting: 'default_openrouter_model' },
@@ -25,64 +26,6 @@ const OPENROUTER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const OPENROUTER_CACHE_KEY = 'openrouter_model_catalog';
 const OPENROUTER_PAGE_LIMIT = 500;
 const OPENROUTER_RUNTIME_CACHE = { value: null, expiresAt: 0 };
-
-const EXCLUDED_MODEL_PATTERN = /(embed(?:ding)?|rerank|toolcall|decider|decision|transcri|text-to-speech|\btts\b|moderation|classifier|guard)/i;
-const CREATOR_LABELS = {
-  nvidia: 'NVIDIA', liquid: 'Liquid AI', 'meta-llama': 'Meta', google: 'Google',
-  deepseek: 'DeepSeek', qwen: 'Alibaba Qwen', mistralai: 'Mistral AI',
-  nousresearch: 'Nous Research', 'arcee-ai': 'Arcee AI', moonshotai: 'Moonshot AI',
-  'z-ai': 'Z.ai', perplexity: 'Perplexity', allenai: 'AI2', openai: 'OpenAI',
-  anthropic: 'Anthropic', microsoft: 'Microsoft', amazon: 'Amazon',
-  bytedance: 'ByteDance', 'x-ai': 'xAI', cohere: 'Cohere', recursive: 'Recursive',
-  scaledown: 'ScaleDown', openrouter: 'OpenRouter'
-};
-
-function creatorLabel(modelId) {
-  const namespace = String(modelId || '').split('/')[0] || 'Unknown';
-  return CREATOR_LABELS[namespace] || namespace.replace(/[-_]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function defaultOpenRouterModel() {
-  return {
-    id: 'openrouter/free',
-    name: 'Free Models Router (auto)',
-    creator: 'OpenRouter',
-    description: 'انتخاب خودکار یک مدل رایگان در دسترس برای هر درخواست',
-    isRouter: true,
-    selectable: true
-  };
-}
-
-export function normalizeOpenRouterModels(apiModels) {
-  const seen = new Set(['openrouter/free']);
-  const result = [defaultOpenRouterModel()];
-
-  for (const model of Array.isArray(apiModels) ? apiModels : []) {
-    const id = String(model?.id || '').trim();
-    if (!id || id.length > 180 || !id.endsWith(':free') || EXCLUDED_MODEL_PATTERN.test(id)) continue;
-
-    const input = model?.architecture?.input_modalities;
-    const output = model?.architecture?.output_modalities;
-    if (Array.isArray(input) && input.length && !input.includes('text')) continue;
-    if (Array.isArray(output) && output.length && !output.includes('text')) continue;
-    if (seen.has(id)) continue;
-    seen.add(id);
-
-    result.push({
-      id,
-      name: String(model.name || id).replace(/\s+/g, ' ').trim(),
-      creator: creatorLabel(id),
-      description: String(model.description || '').slice(0, 240),
-      contextLength: Number(model.context_length || 0),
-      supportedParameters: Array.isArray(model.supported_parameters) ? model.supported_parameters : [],
-      reasoning: model.reasoning && typeof model.reasoning === 'object' ? model.reasoning : null,
-      selectable: true,
-      isRouter: false
-    });
-    if (result.length >= OPENROUTER_PAGE_LIMIT) break;
-  }
-  return result;
-}
 
 async function saveOpenRouterCatalog(catalog) {
   await pool.query(
