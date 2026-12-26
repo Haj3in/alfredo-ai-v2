@@ -39,11 +39,21 @@ export async function setRequiredChannelEnabled(chatId, enabled, alternateId = n
 export async function removeRequiredChannel(id) {
   const channel = await pool.query('SELECT chat_id FROM required_channels WHERE id=$1', [Number(id)]);
   if (!channel.rowCount) return 0;
-  await pool.query(
-    `UPDATE global_settings SET value=jsonb_set(value,'{enabled}','false'::jsonb),updated_at=now()
-      WHERE key='channel_gate' AND value->>'channel_id'=$1`,
-    [String(channel.rows[0].chat_id)]
-  );
+  const legacyChatId = String(channel.rows[0].chat_id);
+  if (legacyChatId === String(env.requiredChannelId || '')) {
+    await pool.query(
+      `UPDATE global_settings
+          SET value=jsonb_build_object('enabled',false,'channel_id',$1,'channel_url',$2),updated_at=now()
+        WHERE key='channel_gate'`,
+      [legacyChatId, env.requiredChannelUrl]
+    );
+  } else {
+    await pool.query(
+      `UPDATE global_settings SET value=jsonb_set(value,'{enabled}','false'::jsonb),updated_at=now()
+        WHERE key='channel_gate' AND value->>'channel_id'=$1`,
+      [legacyChatId]
+    );
+  }
   const result = await pool.query('DELETE FROM required_channels WHERE id=$1', [Number(id)]);
   return result.rowCount;
 }
