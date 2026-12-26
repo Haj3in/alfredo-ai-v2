@@ -47,11 +47,17 @@ test('PostgreSQL integration', { skip }, async (t) => {
     await pool.query("INSERT INTO schema_migrations(name) VALUES('001_initial_schema.sql')");
     const secret = encryptSecret('sk-or-legacy-secret', env.encryptionKey);
     await pool.query("INSERT INTO api_credentials(owner_type,owner_id,provider,encrypted_secret) VALUES('user','555555','openrouter',$1)", [secret]);
+    await pool.query(
+      "UPDATE global_settings SET value=$1::jsonb WHERE key='channel_gate'",
+      [JSON.stringify({ enabled: true, channel_id: '@legacy_channel', channel_url: 'https://t.me/legacy_channel' })]
+    );
     await migrate();
     await migrate();
     const [row] = await q("SELECT status,disabled_reason,encrypted_secret,is_shared FROM api_credentials WHERE provider='openrouter'");
     assert.deepEqual(row, { status: 'disabled', disabled_reason: 'openrouter_retired', encrypted_secret: secret, is_shared: false });
     assert.equal((await q('SELECT count(*)::int AS n FROM schema_migrations'))[0].n, 3);
+    assert.equal((await q("SELECT count(*)::int AS n FROM required_channels WHERE chat_id='@legacy_channel'"))[0].n, 1);
+    await pool.query("DELETE FROM required_channels WHERE chat_id='@legacy_channel'");
     const off = await q('SELECT name FROM feature_flags WHERE enabled=false ORDER BY name');
     assert.deepEqual(off.map((r) => r.name), ['shared_api_pool_enabled', 'subscription_sales_enabled']);
     assert.equal((await q('SELECT count(*)::int AS n FROM subscription_plans'))[0].n, 0);
