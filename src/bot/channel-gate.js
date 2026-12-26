@@ -138,7 +138,7 @@ export async function getChannelStats(channelId = null) {
           ORDER BY joined_at DESC LIMIT 20`, [channel.id]
       );
     }
-    rows.push({ ...channel, members: members.rows });
+    rows.push({ ...channel, memberList: members.rows });
   }
   return rows;
 }
