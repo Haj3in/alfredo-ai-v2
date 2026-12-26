@@ -53,6 +53,22 @@ export function ownerKeyboard() {
     [{ text: '🎚 سهمیه‌ها', callback_data: 'owner:quotas' }, { text: '♾ Unlimited', callback_data: 'owner:unlimited' }],
     [{ text: '👥 کاربران', callback_data: 'owner:users' }, { text: '💳 فروش اشتراک', callback_data: 'owner:subscriptions' }],
     [{ text: '💰 تبلیغات', callback_data: 'owner:ads' }, { text: '📣 همگانی', callback_data: 'owner:broadcast' }],
-    [{ text: '🔒 قفل کانال', callback_data: 'owner:channel' }, { text: '⚙️ سیستم', callback_data: 'owner:settings' }]
+    [{ text: '🔒 قفل کانال', callback_data: 'owner:channel' }, { text: '⚙️ سیستم', callback_data: 'owner:settings' }],
+    [{ text: '🧠 مدل هوش مصنوعی', callback_data: 'owner:models' }]
+  ] };
+}
+
+export function ownerGeminiModelsKeyboard(selectedModel) {
+  const mark = (modelId) => selectedModel === modelId ? '✅ ' : '';
+  return { inline_keyboard: [
+    [
+      { text: `${mark('gemini-3.5-flash-lite')}Flash-Lite · اقتصادی`, callback_data: 'owner:model:set:gemini-3.5-flash-lite' },
+      { text: `${mark('gemini-helium')}Helium · متعادل`, callback_data: 'owner:model:set:gemini-helium' }
+    ],
+    [
+      { text: `${mark('gemini-4-neon')}Neon · استدلال قوی 💳`, callback_data: 'owner:model:set:gemini-4-neon' },
+      { text: `${mark('gemini-4-carbon')}Carbon · عمیق 💳`, callback_data: 'owner:model:set:gemini-4-carbon' }
+    ],
+    [{ text: '⬅️ برگشت به پنل مالک', callback_data: 'owner:menu' }]
   ] };
 }
