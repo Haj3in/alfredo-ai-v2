@@ -1,15 +1,18 @@
 import pg from 'pg';
 import { env } from '../config/env.js';
+import { buildDatabaseConnectionConfig } from './connection-config.js';
 
 const { Pool } = pg;
 const poolMax = Math.max(2, Math.min(20, Number.parseInt(process.env.DB_POOL_MAX || '8', 10) || 8));
 
-export const pool = new Pool({
+const databaseConnection = buildDatabaseConnectionConfig({
   connectionString: env.databaseUrl,
-  // Altare's managed Postgres uses TLS. For strict certificate validation,
-  // provide the database CA certificate and configure a verified SSL object.
-  // The platform's documented basic connection mode is sslmode=require.
-  ssl: env.databaseSsl ? { rejectUnauthorized: false } : false,
+  sslMode: process.env.PGSSLMODE || (process.env.DATABASE_SSL === 'true' ? 'require' : ''),
+  caCertificate: process.env.DATABASE_CA_CERT || ''
+});
+
+export const pool = new Pool({
+  ...databaseConnection,
   // Keep the Free plan's 25-connection database budget available for admin/migrations.
   max: poolMax,
   idleTimeoutMillis: 30000,
