@@ -12,7 +12,7 @@ const DISPLAY_NAMES = Object.freeze({
 
 export function normalizeGeminiModelId(value) {
   const id = String(value || '').trim().replace(/^models\//i, '');
-  return /^gemini-[a-z0-9][a-z0-9._-]{0,80}$/i.test(id) ? id : null;
+  return /^gemini-[a-z0-9][a-z0-9._-]{0,40}$/i.test(id) ? id : null;
 }
 
 export function parseOpenAICompatibleGeminiModels(payload) {
