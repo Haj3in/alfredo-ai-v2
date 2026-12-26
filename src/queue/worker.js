@@ -34,8 +34,10 @@ async function ownerAiUnavailableNotice({ userId, chatType, error }) {
 
   const details = Array.isArray(error?.details) ? error.details.map(String) : [String(error?.message || '')];
   const codes = details.map((item) => {
-    const match = item.match(/HTTP[_ ](\d{3})/i);
-    return match ? Number(match[1]) : null;
+    const match = item.match(/HTTP[_ ](\\d{3})/i);
+    const status = match ? Number(match[1]) : null;
+    if (status === 400 && /API_KEY_INVALID|API key not valid|API key expired/i.test(item)) return 401;
+    return status;
   }).filter(Boolean);
   const counts = await pool.query(
     `SELECT owner_type,status,count(*)::int AS n
