@@ -397,13 +397,14 @@ async function ownerAiProviderModelsScreen(provider, page = 0, notice = '') {
   const models = catalog.models || [];
   const pageCount = Math.max(1, Math.ceil(models.length / OWNER_MODEL_PAGE_SIZE));
   const safePage = Math.min(Math.max(0, Number(page) || 0), pageCount - 1);
-  const selectedModel = selection.provider === provider ? selection.model : '';
+  const selectedModel = selection.settings?.[AI_PROVIDERS[provider].modelSetting]
+    || (provider === 'gemini' ? env.defaultGeminiModel : provider === 'openrouter' ? 'openrouter/free' : 'manageit/auto:free');
   const selectedEntry = models.find((item) => item.id === selectedModel);
   const start = safePage * OWNER_MODEL_PAGE_SIZE;
   const lines = [
     `<b>🧠 مدل‌های ${AI_PROVIDERS[provider].label}</b>`,
     '',
-    `مدل انتخاب‌شده: <b>${esc(selectedEntry?.name || selectedModel || 'هنوز انتخاب نشده')}</b>`,
+    `مدل ذخیره‌شده برای این سرویس: <b>${esc(selectedEntry?.name || selectedModel || 'هنوز انتخاب نشده')}</b>`,
     `تعداد مدل‌ها: <b>${models.length}</b>`
   ];
 
