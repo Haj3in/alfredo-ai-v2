@@ -760,6 +760,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     if (data.startsWith('owner:model:pick:') || data.startsWith('owner:model:set:')) {
       await ctx.answerCallbackQuery({ text: 'در حال آزمایش مدل با Google...' }).catch(() => {});
       let model = null;
+      let menuPage = 0;
       if (data.startsWith('owner:model:pick:')) {
         const index = Number(data.slice('owner:model:pick:'.length));
         const latestSettings = await getPlatformAiSettings();
@@ -767,27 +768,27 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
           ? latestSettings.model_catalog?.models?.[index]
           : null;
         if (!entry || entry.selectable !== true) {
-          return ctx.answerCallbackQuery({ text: 'این مدل برای پاسخ متنی قابل انتخاب نیست؛ فهرست را بروزرسانی کن.', show_alert: true });
+          const screen = await ownerGeminiModelScreen(0, 'این مدل برای پاسخ متنی قابل انتخاب نیست؛ فهرست را بروزرسانی کن.');
+          return ctx.editMessageText(screen.text, { ...HTML, reply_markup: screen.keyboard });
         }
         model = entry.id;
+        menuPage = Math.floor(index / 8) * 8;
       } else {
         model = data.slice('owner:model:set:'.length);
       }
 
       const test = await testSystemGeminiModel({ actorId: ctx.from.id, model });
       if (!test.success) {
-        return ctx.answerCallbackQuery({
-          text: `مدل ذخیره نشد: ${test.note || 'تست اتصال ناموفق بود.'}`,
-          show_alert: true
-        });
+        const screen = await ownerGeminiModelScreen(menuPage, `❌ مدل ذخیره نشد: ${test.note || 'تست اتصال ناموفق بود.'}`);
+        return ctx.editMessageText(screen.text, { ...HTML, reply_markup: screen.keyboard });
       }
       try {
         await setPlatformGeminiModel({ actorId: ctx.from.id, model });
       } catch (error) {
-        return ctx.answerCallbackQuery({ text: error.message || 'ذخیره مدل انجام نشد.', show_alert: true });
+        const screen = await ownerGeminiModelScreen(menuPage, `❌ مدل ذخیره نشد: ${error.message || 'خطای نامشخص'}`);
+        return ctx.editMessageText(screen.text, { ...HTML, reply_markup: screen.keyboard });
       }
-      const screen = await ownerGeminiModelScreen();
-      await ctx.answerCallbackQuery({ text: 'تست موفق بود؛ مدل ذخیره شد ✅' }).catch(() => {});
+      const screen = await ownerGeminiModelScreen(menuPage, `✅ تست موفق بود؛ مدل ${model} ذخیره شد.`);
       return ctx.editMessageText(screen.text, { ...HTML, reply_markup: screen.keyboard });
     }
     if (action === 'dashboard') return show(T.ownerDashboardText(await ownerDashboard()));
