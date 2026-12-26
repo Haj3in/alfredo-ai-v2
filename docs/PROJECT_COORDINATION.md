@@ -678,3 +678,16 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED.
 - **Next:** Open PR, inspect CI and review the invite-link attribution flow; only after approval/merge should Altare auto-deploy be checked. Then verify `/health`, add a test channel, click its gate link, join with a second Telegram account, and check `/channelstats`.
 - **Local sync:** After merge, user should run `git pull --rebase origin main` only if the local working tree is clean.
+
+
+## 2026-12-26T20:27:22.620Z UTC (2026-12-26 22:27:22 EET Europe/Helsinki) — ChatGPT — تکمیل اصلاحات و تست‌های آمار کانال
+
+- **Status:** APPLIED ON BRANCH; awaiting PR CI.
+- **Branch:** `feat/channel-gate-analytics-gemini-fix`.
+- **Files:** `src/bot/channel-gate.js`, `src/bot/handlers.js`, `src/ai/providers/gemini.js`, `tests/core.test.js`, `tests/integration.test.js`, `migrations/003_channel_gate_analytics.sql`.
+- **Change:** لینک عضویت برای هر کاربر/کانال پایدار و یکتا شد؛ لینک دعوت یک‌بارمصرف با انقضای ۲۴ساعته ساخته و در صورت انقضا تمدید می‌شود؛ کلیک‌های تکراری ثبت می‌شوند؛ عضو واقعی از `chat_member.invite_link` نسبت داده می‌شود؛ از ثبت دوباره یک عضو برای یک کانال جلوگیری شده است. آمار کلی تعداد اعضا و فهرست حداکثر ۲۰ عضو در جزئیات کانال از هم جدا شده‌اند. حذف کانال، تنظیم قدیمی همان کانال را نیز خاموش می‌کند. مسیر ایجاد لینک در بررسی‌های مکرر عضویت از نوشتن بی‌دلیل در DB جلوگیری می‌کند.
+- **Gemini verification:** HTTP 401 در بررسی غیرتولیدی به‌جای رد قطعی، `unknown` برمی‌گرداند تا کلید تازه‌ساخته‌شده یا موقتاً تأخیردار اشتباه رد نشود؛ 400 و 403 همچنان نامعتبر تلقی می‌شوند. تست واحد این رفتار را پوشش می‌دهد.
+- **Tests added/updated:** تست واحد هدر `x-goog-api-key` و نبود Bearer در Models List؛ تست PostgreSQL برای Migration 003، ایجاد لینک دعوت، شمارش دو کلیک، ثبت یک عضو و تأیید عضویت. این تست‌ها هنوز در GitHub Actions اجرا نشده‌اند.
+- **Deploy:** NOT DEPLOYED.
+- **Next:** PR CI را بررسی کن؛ در صورت شکست، پیش از Merge اصلاح شود. پس از Merge، Migration 003 در Altare خودکار اجرا خواهد شد و باید لاگ آن و مسیرهای `/health`، `/setapi` و `/channelstats` بررسی شوند.
+- **Local sync:** پس از Merge و فقط با Working Tree تمیز: `git pull --rebase origin main`.
