@@ -14,7 +14,7 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 10000, fetchImpl = f
       headers: { 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(timeoutMs)
     });
     if (response.ok) return 'valid';
-    return [400, 401, 403].includes(response.status) ? 'invalid' : 'unknown';
+    return [400, 403].includes(response.status) ? 'invalid' : 'unknown';
   } catch {
     return 'unknown';
   }
