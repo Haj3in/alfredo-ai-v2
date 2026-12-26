@@ -119,7 +119,7 @@ export async function refreshSystemGeminiModelCatalog({ actorId } = {}) {
       credential_ids: model.credential_ids.sort((a, b) => a - b),
       project_count: model.project_refs.length || model.credential_ids.length
     }))
-    .sort((a, b) => a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id));
+    .sort((a, b) => Number(b.selectable) - Number(a.selectable) || a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id));
 
   const catalog = successful.length ? {
     source: 'gemini-native-models-list',
