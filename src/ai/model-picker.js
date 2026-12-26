@@ -5,6 +5,8 @@ import { refreshSystemGeminiModelCatalog } from './model-catalog.js';
 import { requestOpenRouter, requestManageIt } from './providers/openrouter.js';
 import { AI_PROVIDERS, MANAGEIT_MODELS, normalizeOpenRouterModels } from './model-definitions.js';
 
+export { AI_PROVIDERS, MANAGEIT_MODELS, normalizeOpenRouterModels };
+
 export const AI_PROVIDERS = Object.freeze({
   openrouter: { label: 'OpenRouter', envKey: 'openRouterApiKey', modelSetting: 'default_openrouter_model' },
   manageit: { label: 'ManageIt', envKey: 'manageItApiKey', modelSetting: 'default_manageit_model' },
