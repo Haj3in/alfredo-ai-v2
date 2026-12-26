@@ -4,6 +4,7 @@ import { env, validateEnvironment } from './config/env.js';
 import { pool } from './database/pool.js';
 import { migrate } from './database/migrate.js';
 import { registerHandlers } from './bot/handlers.js';
+import { PUBLIC_COMMANDS, OWNER_COMMANDS } from './bot/commands.js';
 import { startQueueWorker } from './queue/worker.js';
 import { releaseStaleQuotaReservations } from './quotas/manager.js';
 
@@ -15,41 +16,9 @@ await bot.init();
 registerHandlers(bot);
 function appLoggerWarn(error) { console.warn('[telegram] owner command scope could not be registered yet:', error.message); }
 
-await bot.api.setMyCommands([
-  { command: 'start', description: 'شروع و راه‌اندازی Alfredo' },
-  { command: 'help', description: 'راهنمای استفاده' },
-  { command: 'bind', description: 'اتصال گروه به Alfredo' },
-  { command: 'settings', description: 'تنظیمات شخصی' },
-  { command: 'groupsettings', description: 'تنظیمات گروه' },
-  { command: 'usage', description: 'مشاهده سهمیه و مصرف' },
-  { command: 'memory', description: 'مشاهده حافظه' },
-  { command: 'privacy', description: 'حریم خصوصی و داده‌ها' },
-  { command: 'clearhistory', description: 'پاک‌کردن تاریخچه گفتگو' },
-  { command: 'remember', description: 'ثبت مورد در حافظه' },
-  { command: 'forget', description: 'حذف حافظه' },
-  { command: 'setapikey', description: 'اتصال Gemini شخصی' },
-  { command: 'setopenrouter', description: 'اتصال OpenRouter شخصی' },
-  { command: 'mykeys', description: 'نمایش APIهای شخصی' },
-  { command: 'delapikey', description: 'حذف API شخصی' },
-  { command: 'setgroupapikey', description: 'اتصال API اختصاصی گروه' },
-  { command: 'groupkeys', description: 'نمایش کلیدهای گروه' },
-  { command: 'delgroupkey', description: 'حذف کلید گروه' },
-  { command: 'deleteaccount', description: 'حذف حساب و داده‌های شخصی' },
-  { command: 'ads', description: 'تنظیم تبلیغات' }
-]);
-await bot.api.setMyCommands([
-  { command: 'owner', description: 'پنل مالک Alfredo' },
-  { command: 'user', description: 'مشاهده حساب کاربر' },
-  { command: 'block', description: 'مسدودسازی کاربر' },
-  { command: 'unblock', description: 'رفع مسدودی کاربر' },
-  { command: 'geminikey', description: 'مدیریت Gemini Key Pool' },
-  { command: 'quota', description: 'تنظیم سهمیه‌ها' },
-  { command: 'setchannel', description: 'مدیریت قفل کانال' },
-  { command: 'broadcast', description: 'پیام همگانی کاربران' },
-  { command: 'broadcastgroups', description: 'پیام همگانی گروه‌ها' },
-  { command: 'broadcastcancel', description: 'توقف پیام همگانی' },
-  { command: 'ad', description: 'مدیریت تبلیغات' }
-], { scope: { type: 'chat', chat_id: Number(env.ownerId) } }).catch((error) => appLoggerWarn(error));
+await bot.api.setMyCommands(PUBLIC_COMMANDS);
+await bot.api.setMyCommands(OWNER_COMMANDS, { scope: { type: 'chat', chat_id: Number(env.ownerId) } })
+  .catch((error) => appLoggerWarn(error));
 
 const app = Fastify({ logger: { level: env.logLevel }, bodyLimit: 1024 * 1024 });
 app.get('/health', async (_request, reply) => {
@@ -101,7 +70,8 @@ app.post('/telegram', async (request, reply) => {
   } catch (error) {
     // Handlers can already have emitted Telegram messages or enqueued durable jobs.
     // Keep the update idempotency marker and acknowledge the webhook to avoid duplicate side effects.
-    request.log.error({ err: error, updateId: update.update_id }, 'Telegram update failed after deduplication');
+    // grammY's BotError carries the whole update (which may contain a user's API key).
+    request.log.error({ err: error?.error ?? error, updateId: update.update_id }, 'Telegram update failed after deduplication');
     return reply.code(200).send({ ok: true, failed: true });
   }
 });
@@ -113,6 +83,7 @@ const cleanupTimer = setInterval(() => {
   pool.query("DELETE FROM quota_buckets WHERE bucket_day < (now() AT TIME ZONE 'Asia/Tehran')::date - 90").catch((error) => app.log.warn({ err: error }, 'daily quota cleanup failed'));
   releaseStaleQuotaReservations({ ageMinutes: 10, limit: 250 }).catch((error) => app.log.warn({ err: error }, 'stale quota reservation release failed'));
   pool.query("DELETE FROM quota_reservations WHERE status <> 'reserved' AND created_at < now()-interval '90 days'").catch((error) => app.log.warn({ err: error }, 'quota reservation cleanup failed'));
+  pool.query("DELETE FROM shared_key_usage WHERE usage_day < (now() AT TIME ZONE 'Asia/Tehran')::date - 90").catch((error) => app.log.warn({ err: error }, 'shared usage cleanup failed'));
   pool.query("DELETE FROM ai_usage WHERE created_at < now()-interval '180 days'").catch((error) => app.log.warn({ err: error }, 'AI usage cleanup failed'));
   pool.query("DELETE FROM broadcast_recipients WHERE status IN ('sent','failed','skipped') AND updated_at < now()-interval '180 days'").catch((error) => app.log.warn({ err: error }, 'broadcast cleanup failed'));
   pool.query("DELETE FROM jobs WHERE status IN ('done','failed') AND completed_at < now()-interval '30 days'").catch((error) => app.log.warn({ err: error }, 'job cleanup failed'));

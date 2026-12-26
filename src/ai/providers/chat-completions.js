@@ -20,7 +20,9 @@ export async function chatCompletion({ url, apiKey, model, messages, provider, t
       signal: controller.signal
     });
     if (!response.ok) {
-      const body = await response.text().catch(() => '');
+      const body = (await response.text().catch(() => '')).replaceAll(apiKey, '[redacted]');
+      // Google answers a bad API key with HTTP 400, not 401/403.
+      const badKey = response.status === 400 && /API_KEY_INVALID|API key not valid|API key expired/i.test(body);
       const retryHeader = response.headers.get('retry-after') || '';
       const retryNumeric = Number(retryHeader);
       const retryDate = Date.parse(retryHeader);
@@ -28,7 +30,7 @@ export async function chatCompletion({ url, apiKey, model, messages, provider, t
         ? retryNumeric
         : Number.isFinite(retryDate) && retryDate > Date.now() ? Math.ceil((retryDate - Date.now()) / 1000) : 0;
       throw new ProviderError(`${provider} HTTP ${response.status}: ${body.slice(0, 500)}`, {
-        status: response.status, provider, retryAfterSeconds
+        status: badKey ? 401 : response.status, provider, retryAfterSeconds
       });
     }
     const data = await response.json();

@@ -28,7 +28,7 @@ Alfredo باید دو ویژگی را هم‌زمان حفظ کند:
 ### اصول غیرقابل مذاکره
 
 - هیچ اطلاعات خصوصی کاربر A نباید در پاسخ به کاربر B یا در prompt گروه دیده شود.
-- کلید شخصی یک کاربر هرگز نباید برای درخواست سایر اعضای گروه مصرف شود.
+- کلید شخصی یک کاربر فقط با رضایت صریح خود او (`/shareapi on`) و روشن‌بودن مخزن اشتراکی ممکن است برای دیگران مصرف شود.
 - کلید اختصاصی گروه فقط برای درخواست‌های همان گروه است.
 - مالک اصلی پلتفرم فقط شناسه عددی BOT_OWNER_ID در محیط امن سرور است؛ هیچ دستور تلگرامی نباید بتواند مالک پلتفرم را عوض کند.
 - سهمیه قبل از تماس AI، اتمیک و در دیتابیس رزرو می‌شود.
@@ -70,7 +70,7 @@ Alfredo باید دو ویژگی را هم‌زمان حفظ کند:
 8. مشارکت خودجوش، در صورت فعال بودن، با احتمال پایه، سقف روزانه، cooldown و امکان سکوت مدل کنترل می‌شود.
 9. Context از تاریخچه و حافظه همان Scope بارگذاری می‌شود.
 10. سهمیه روزانه و RPM در Scopeهای مرتبط رزرو می‌شود.
-11. Orchestrator کلید شخصی/گروهی و سپس منابع اشتراکی مجاز را طبق سیاست انتخاب می‌کند؛ زنجیره Gemini و سپس OpenRouter می‌تواند استفاده شود.
+11. Orchestrator فقط Gemini را امتحان می‌کند: کلید شخصی/گروهی، کلید سیستمی، سپس مخزن اشتراکی (اگر روشن باشد).
 12. توکن مصرف‌شده یا برآورد محافظه‌کارانه ثبت و رزرو سهمیه نهایی/آزاد می‌شود.
 13. پاسخ ارسال و تاریخچه ذخیره می‌شود؛ تبلیغ فقط مطابق سیاست فعال و فرکانس کمپین بررسی می‌شود.
 
@@ -546,7 +546,7 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 | حافظه | Scope خصوصی و گروهی، تاریخچه محدود و خلاصه |
 | شخصیت | پروفایل‌های بی‌معرفتی؛ بدون presetهای شخصیت نازگل |
 | مالک اصلی | فقط BOT_OWNER_ID |
-| API | Gemini Project Pool + BYOK + OpenRouter fallback |
+| API | فقط Gemini: BYOK + Project Pool + مخزن اشتراکی اختیاری (پیش‌فرض خاموش) |
 | سهمیه | global / user / group / member-in-group |
 | استقرار اولیه | یک Replica |
 | مخزن | Private |
@@ -622,3 +622,17 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** LIVE در Altare طبق رویداد `Live: 1e98290`؛ هنوز Production readiness یا آمادگی انتشار عمومی تأیید نشده است.
 - **Next:** کاربر `https://alfredo-ai.go.altare.global/health` را در مرورگر باز کند و سپس در تلگرام به بات `/start` بفرستد. نتیجه JSON مسیر health و رفتار بات را گزارش کند. در صورت عدم پاسخ /start، Runtime Logs همان لحظه را بررسی کنیم.
 - **Local sync:** بله؛ آخرین commit مستندات روی main از طریق GitHub ثبت شده است. اگر Working Tree محلی تمیز است، `git pull --rebase origin main` اجرا شود.
+
+
+## 2026-12-26T21:53:44+02:00 — Claude — Gemini-only، مخزن اشتراکی، اشتراک خاموش، Unlimited و بازطراحی پیام‌ها
+
+- **Status:** APPLIED ON BRANCH; awaiting review/merge
+- **Commit/Branch:** `feat/api-quota-subscription-ui`
+- **Files:** `migrations/002_shared_pool_subscriptions_exemptions.sql`، `src/ai/*`، `src/bot/*`، `src/quotas/*`، `src/subscriptions/`، `src/features/`، `src/queue/worker.js`، `src/index.js`، `src/config/env.js`، `src/database/repository.js`، `tests/`، `.github/workflows/test.yml`، مستندات.
+- **Change:** حذف OpenRouter و رابط `/privacy` و `/ads`؛ `/setapi` بدون Project ID؛ `/shareapi` و مخزن اشتراکی؛ ساختار اشتراک (فروش خاموش، بدون درگاه/پلن/قیمت)؛ `/unlimited`؛ متن‌های HTML.
+- **تغییر تصمیم‌ها:** بخش‌های ۴، ۶ و ۸ این سند در موارد زیر با این ورودی جایگزین می‌شوند: کلید شخصی با رضایت صریح قابل اشتراک است؛ `/privacy`، `/ads` و OpenRouter دیگر وجود ندارند. `ads_opt_out`های قبلی همچنان رعایت می‌شوند.
+- **تصمیم اجرایی:** مخزن اشتراکی پشت Flag `shared_api_pool_enabled` و پیش‌فرض خاموش است (`/sharedpool on`)، چون اشتراک کلید می‌تواند با شرایط Google APIs درباره محرمانگی کلید تعارض داشته باشد.
+- **Tests:** محلی روی Node 22 و PostgreSQL 16: 36/36 PASS، اما `pg`، `grammy` و `dotenv` با جایگزین‌های موقت خارج از مخزن اجرا شدند (نصب پکیج ممکن نبود). اجرای واقعی با پکیج‌ها در CI و Altare باید تأیید شود. تماس زنده Telegram/Gemini و startup کامل `src/index.js` تست نشده‌اند.
+- **Deploy:** NOT DEPLOYED
+- **Next:** بررسی CI، بازبینی PR، Backup دیتابیس، Merge، بررسی لاگ Migration و `/health` و تست `/start` و `/setapi`.
+- **Local sync:** پس از Merge: `git pull --rebase origin main`.

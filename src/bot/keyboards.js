@@ -2,14 +2,16 @@ import { TONE_PROFILES } from '../personality/profiles.js';
 
 export function startKeyboard(botUsername, { channelUrl = null, joined = null } = {}) {
   const rows = [
-    [{ text: '➕ افزودن Alfredo به گروه', url: `https://t.me/${botUsername}?startgroup=true` }],
-    [{ text: '🎭 تنظیم ادبیات من', callback_data: 'user:settings' }, { text: '🔑 اتصال API شخصی', callback_data: 'user:apikey_help' }],
-    [{ text: '📊 سهمیه و مصرف', callback_data: 'user:usage' }, { text: '🧠 حافظه من', callback_data: 'user:memory' }],
-    [{ text: '🔐 حریم خصوصی و داده‌ها', callback_data: 'user:privacy' }]
+    [{ text: '🔑 اتصال API شخصی', callback_data: 'user:apikey_help' }],
+    [{ text: '🎭 ادبیات', callback_data: 'user:tone_menu' }, { text: '📊 سهمیه', callback_data: 'user:usage' }],
+    [{ text: '🧠 حافظه', callback_data: 'user:memory' }, { text: '⚙️ تنظیمات', callback_data: 'user:settings' }],
+    [{ text: '➕ افزودن به گروه', url: `https://t.me/${botUsername}?startgroup=true` }],
+    [{ text: '📖 راهنما', callback_data: 'user:help' }]
   ];
-  if (channelUrl) rows.unshift([{ text: joined ? '✅ عضویت تأیید شد' : '📢 عضویت در کانال الزامی', url: channelUrl }]);
-  if (channelUrl && !joined) rows.splice(1, 0, [{ text: '🔄 بررسی عضویت', callback_data: 'gate:verify' }]);
-  rows.push([{ text: 'راهنما', callback_data: 'user:help' }]);
+  if (channelUrl && !joined) rows.unshift(
+    [{ text: '📢 عضویت در کانال', url: channelUrl }],
+    [{ text: '🔄 بررسی عضویت', callback_data: 'gate:verify' }]
+  );
   return { inline_keyboard: rows };
 }
 
@@ -22,23 +24,39 @@ export function toneKeyboard(scope = 'user', selected = 'unfiltered') {
   return { inline_keyboard: rows };
 }
 
-export function ownerKeyboard() {
+export function userSettingsKeyboard(profile = 'unfiltered') {
   return { inline_keyboard: [
-    [{ text: '📊 وضعیت و آمار', callback_data: 'owner:dashboard' }],
-    [{ text: '🔑 مدیریت API Pool', callback_data: 'owner:keys' }, { text: '📈 مصرف AI', callback_data: 'owner:usage' }],
-    [{ text: '👥 مدیریت کاربران', callback_data: 'owner:users' }, { text: '📣 پیام همگانی', callback_data: 'owner:broadcast' }],
-    [{ text: '🔒 قفل کانال', callback_data: 'owner:channel' }, { text: '💰 تبلیغات', callback_data: 'owner:ads' }],
-    [{ text: '🎚 سهمیه‌ها', callback_data: 'owner:quotas' }, { text: '⚙️ تنظیمات سیستم', callback_data: 'owner:settings' }]
+    [{ text: `🎭 ادبیات: ${TONE_PROFILES[profile]?.label || 'خودمانی'}`, callback_data: 'user:tone_menu' }],
+    [{ text: '🔑 API شخصی', callback_data: 'user:apikey_help' }],
+    [{ text: '🧠 حافظه', callback_data: 'user:memory' }],
+    [{ text: '⬅️ بازگشت', callback_data: 'user:start' }]
   ] };
 }
 
-export function userSettingsKeyboard(profile = 'unfiltered') {
+export function groupSettingsKeyboard(settings) {
+  const state = (value) => (value ? 'روشن' : 'خاموش');
   return { inline_keyboard: [
-    [{ text: `🎭 ادبیات فعلی: ${TONE_PROFILES[profile]?.label || 'خودمانی'}`, callback_data: 'user:tone_menu' }],
-    [{ text: '🔑 راهنمای اتصال API', callback_data: 'user:apikey_help' }],
-    [{ text: '🧠 مشاهده و مدیریت حافظه', callback_data: 'user:memory' }],
-    [{ text: '📢 تنظیم تبلیغات', callback_data: 'user:ads' }],
-    [{ text: '🔐 حریم خصوصی', callback_data: 'user:privacy' }],
-    [{ text: '⬅️ بازگشت', callback_data: 'user:start' }]
+    [{ text: '🎭 ادبیات گروه', callback_data: 'group:tone_menu' }],
+    [{ text: `🤖 AI: ${state(settings.ai_enabled)}`, callback_data: 'group:ai_toggle' }, { text: `💬 خودجوش: ${state(settings.auto_participation)}`, callback_data: 'group:auto_toggle' }],
+    [{ text: `🧠 حافظه: ${state(settings.memory_enabled)}`, callback_data: 'group:memory_toggle' }],
+    [{ text: `📢 تبلیغات گروه: ${state(settings.ads_enabled)}`, callback_data: 'group:ads_toggle' }]
+  ] };
+}
+
+export function sharingKeyboard(credentialId) {
+  return { inline_keyboard: [
+    [{ text: '🤝 استفاده اشتراکی مجاز است', callback_data: `share:on:${credentialId}` }],
+    [{ text: '🔒 فقط استفاده شخصی', callback_data: `share:off:${credentialId}` }]
+  ] };
+}
+
+export function ownerKeyboard() {
+  return { inline_keyboard: [
+    [{ text: '📊 وضعیت', callback_data: 'owner:dashboard' }, { text: '📈 مصرف AI', callback_data: 'owner:usage' }],
+    [{ text: '🔑 کلیدهای سیستمی', callback_data: 'owner:keys' }, { text: '🤝 APIهای اشتراکی', callback_data: 'owner:shared' }],
+    [{ text: '🎚 سهمیه‌ها', callback_data: 'owner:quotas' }, { text: '♾ Unlimited', callback_data: 'owner:unlimited' }],
+    [{ text: '👥 کاربران', callback_data: 'owner:users' }, { text: '💳 فروش اشتراک', callback_data: 'owner:subscriptions' }],
+    [{ text: '💰 تبلیغات', callback_data: 'owner:ads' }, { text: '📣 همگانی', callback_data: 'owner:broadcast' }],
+    [{ text: '🔒 قفل کانال', callback_data: 'owner:channel' }, { text: '⚙️ سیستم', callback_data: 'owner:settings' }]
   ] };
 }

@@ -7,6 +7,8 @@ import { saveConversationTurn } from '../memory/repository.js';
 import { reserveQuota, finishQuota } from '../quotas/manager.js';
 import { generateCompletion } from '../ai/orchestrator.js';
 import { maybeGetAd, recordAdImpression } from '../ads/service.js';
+import { HTML } from '../bot/html.js';
+import { QUOTA_EXCEEDED, AI_UNAVAILABLE } from '../bot/texts.js';
 import { claimJob, completeJob, retryJob, enqueueJob, extendJobLock } from './repository.js';
 import { getUserSettings, getGroupSettings, isBlocked } from '../database/repository.js';
 
@@ -55,7 +57,7 @@ async function processAiReply(bot, payload) {
     });
   } catch (error) {
     if (error.code === 'QUOTA_EXCEEDED') {
-      await bot.api.sendMessage(chatId, 'سهمیه مجازت برای امروز تموم شده. فردا دوباره بیا سراغم؛ الان دیگه بودجه‌مون ته کشیده 😏', { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } });
+      await bot.api.sendMessage(chatId, QUOTA_EXCEEDED, { ...HTML, reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } });
       return;
     }
     throw error;
@@ -67,7 +69,8 @@ async function processAiReply(bot, payload) {
   } catch (error) {
     await finishQuota(reservation, { commit: false }).catch(() => {});
     console.error('[ai] provider chain exhausted', { userId, chatId, details: error.details || error.message });
-    await bot.api.sendMessage(chatId, 'الان همه مسیرهای هوش مصنوعی‌ام گیر کردن. درخواستت رو نگه نداشتم؛ چند دقیقه دیگه دوباره صدام کن.', {
+    await bot.api.sendMessage(chatId, AI_UNAVAILABLE, {
+      ...HTML,
       reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true }
     }).catch((sendError) => console.error('[telegram] failed to send provider failure notice', sendError.message));
     return;
