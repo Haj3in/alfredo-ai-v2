@@ -26,7 +26,7 @@ const OPENROUTER_CACHE_KEY = 'openrouter_model_catalog';
 const OPENROUTER_PAGE_LIMIT = 500;
 const OPENROUTER_RUNTIME_CACHE = { value: null, expiresAt: 0 };
 
-const EXCLUDED_MODEL_PATTERN = /(embed(?:ding)?|rerank|toolcall|decider|decision|transcri|text-to-speech|\\btts\\b|moderation|classifier|guard)/i;
+const EXCLUDED_MODEL_PATTERN = /(embed(?:ding)?|rerank|toolcall|decider|decision|transcri|text-to-speech|\btts\b|moderation|classifier|guard)/i;
 const CREATOR_LABELS = {
   nvidia: 'NVIDIA', liquid: 'Liquid AI', 'meta-llama': 'Meta', google: 'Google',
   deepseek: 'DeepSeek', qwen: 'Alibaba Qwen', mistralai: 'Mistral AI',
@@ -39,7 +39,7 @@ const CREATOR_LABELS = {
 
 function creatorLabel(modelId) {
   const namespace = String(modelId || '').split('/')[0] || 'Unknown';
-  return CREATOR_LABELS[namespace] || namespace.replace(/[-_]+/g, ' ').replace(/\\b\\w/g, (letter) => letter.toUpperCase());
+  return CREATOR_LABELS[namespace] || namespace.replace(/[-_]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function defaultOpenRouterModel() {
@@ -70,7 +70,7 @@ export function normalizeOpenRouterModels(apiModels) {
 
     result.push({
       id,
-      name: String(model.name || id).replace(/\\s+/g, ' ').trim(),
+      name: String(model.name || id).replace(/\s+/g, ' ').trim(),
       creator: creatorLabel(id),
       description: String(model.description || '').slice(0, 240),
       contextLength: Number(model.context_length || 0),
