@@ -37,6 +37,13 @@ export async function setRequiredChannelEnabled(chatId, enabled) {
 }
 
 export async function removeRequiredChannel(id) {
+  const channel = await pool.query('SELECT chat_id FROM required_channels WHERE id=$1', [Number(id)]);
+  if (!channel.rowCount) return 0;
+  await pool.query(
+    `UPDATE global_settings SET value=jsonb_set(value,'{enabled}','false'::jsonb),updated_at=now()
+      WHERE key='channel_gate' AND value->>'channel_id'=$1`,
+    [String(channel.rows[0].chat_id)]
+  );
   const result = await pool.query('DELETE FROM required_channels WHERE id=$1', [Number(id)]);
   return result.rowCount;
 }
@@ -62,14 +69,18 @@ export async function getRequiredChannels() {
 
 export async function getChannelJoinUrl(channelId, userId) {
   const token = randomUUID();
-  const result = await pool.query(
+  const inserted = await pool.query(
     `INSERT INTO channel_join_links(token,channel_id,user_id)
      VALUES($1,$2,$3)
-     ON CONFLICT(channel_id,user_id) DO UPDATE SET updated_at=now()
+     ON CONFLICT(channel_id,user_id) DO NOTHING
      RETURNING token`,
     [token, Number(channelId), String(userId)]
   );
-  return `${env.publicBaseUrl.replace(/\/$/, '')}/join/${result.rows[0].token}`;
+  const stored = inserted.rows[0] || (await pool.query(
+    'SELECT token FROM channel_join_links WHERE channel_id=$1 AND user_id=$2',
+    [Number(channelId), String(userId)]
+  )).rows[0];
+  return `${env.publicBaseUrl.replace(/\/$/, '')}/join/${stored.token}`;
 }
 
 export async function resolveTrackedJoin(bot, token) {
