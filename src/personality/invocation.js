@@ -1,29 +1,33 @@
-const ALIASES = ['الفردو جان', 'آلفردو جان', 'الفردو', 'آلفردو', 'alfrdo', 'alfredo ai', 'alfredo'];
+const ALIASES = [
+  'الفردو جان', 'آلفردو جان', 'الفردو جون', 'آلفردو جون',
+  'الفردو', 'آلفردو', 'alfredo ai', 'alfredo', 'alfrdo'
+];
 
 function normalizeText(text) {
   return String(text || '')
     .toLowerCase()
     .replace(/[\u064A]/g, 'ی')
     .replace(/[\u0643]/g, 'ک')
-    .replace(/[ًٌٍَُِّْـ]/g, '')
     .replace(/[إأٱ]/g, 'ا')
+    .replace(/[ًٌٍَُِّْـ]/g, '')
+    .replace(/[\u200c]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegExp = (value) => value.replace(/[|\\{}()[\]^$+*?.-]/g, '\\$&');
 
 function isNaturalVocative(text, matchIndex, matchLength) {
   const before = text.slice(0, matchIndex).trim();
   const after = text.slice(matchIndex + matchLength).trim();
-  if (!before) return true;
-  if (/[,،.!؟?؛:—-]\s*$/.test(text.slice(0, matchIndex))) return true;
 
-  const acceptedPrefixes = /^(?:(?:سلام|هی|خب|ببین|راستی|الو|آقا|اقا|داداش|رفیق|یه سوال دارم|یک سوال دارم|سوال دارم|یه چیزی بپرسم|میشه|می شه|می‌تونی|به نظرت|نظرت چیه|لطفا|لطفاً)\s*){1,4}$/u;
+  const acceptedPrefixes = /^(?:(?:سلام|هی|خب|ببین|راستی|الو|آقا|اقا|داداش|رفیق|یه سوال دارم|یک سوال دارم|سوال دارم|یه چیزی بپرسم|میشه|می شه|می تونی|به نظرت|نظرت چیه|لطفا|hey|hi|yo|okay|ok|listen|there)\s*){1,5}$/u;
+  const directSuffix = /^(?:جان|جون|عزیز|عزیزم|بیا|ببین|گوش کن|به نظرت|نظرت چیه|نظرت|چی میگی|چی فکر می کنی|جواب بده|بگو|بهم بگو|کمک کن|کمکم کن|کمک می کنی|یه لحظه|یه سوال|یک سوال|چطوری|آنلاین هستی|حواست هست|میشه|می تونی|can you|could you|tell me|help me|please|what do you think|why|how|,|،|!|\?|؟|\.)/u;
+
   if (acceptedPrefixes.test(before)) return true;
-
-  const directSuffix = /^(?:جان|جون|عزیز|عزیزم|بیا|ببین|گوش کن|نظرت چیه|چی میگی|جواب بده|کمک کن|یه لحظه|یه سوال|یک سوال|چطوری|آنلاین هستی|حواست هست|؟|\?|،|,|!|\.)/u;
-  if (!before || directSuffix.test(after)) return true;
+  if (!before) return !after || directSuffix.test(after);
+  if (/[,،.!؟?؛:—-]\s*$/.test(text.slice(0, matchIndex))) return true;
+  if (directSuffix.test(after)) return true;
   return false;
 }
 
@@ -32,11 +36,13 @@ export function isAddressingAlfredo(message, botUsername = '', botId = null) {
   const text = normalizeText(raw);
   if (botId && String(message?.reply_to_message?.from?.id || '') === String(botId)) return true;
   if (!text) return false;
+
   const username = String(botUsername || '').replace(/^@/, '').toLowerCase();
   if (username) {
     const escaped = escapeRegExp(username);
     if (new RegExp(`@${escaped}(?=$|[^a-z0-9_])`, 'i').test(text)) return true;
   }
+
   const alternatives = ALIASES.map(escapeRegExp);
   const aliasPattern = new RegExp(`(^|[^\\p{L}\\p{N}_])(${alternatives.join('|')})(?=$|[^\\p{L}\\p{N}_])`, 'iu');
   const match = aliasPattern.exec(text);
@@ -49,7 +55,6 @@ export function shouldQueueGroupAI(message, botUsername = '', botId = null) {
   if (message?.chat?.type === 'private') return Boolean(message?.text || message?.caption);
   return isAddressingAlfredo(message, botUsername, botId);
 }
-
 
 export function resolveGroupInvocation({ message, botUsername = '', botId = null, autoEnabled = false, random = Math.random } = {}) {
   if (shouldQueueGroupAI(message, botUsername, botId)) return 'direct';
