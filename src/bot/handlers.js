@@ -13,7 +13,7 @@ import { setQuotaExemption, listQuotaExemptions } from '../quotas/exemptions.js'
 import { getUsage } from '../quotas/manager.js';
 import { enqueueJob } from '../queue/repository.js';
 import { userPassesChannelGate } from './channel-gate.js';
-import { startKeyboard, toneKeyboard, ownerKeyboard, userSettingsKeyboard, groupSettingsKeyboard, sharingKeyboard } from './keyboards.js';
+import { startKeyboard, toneKeyboard, ownerKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard } from './keyboards.js';
 import { esc, HTML } from './html.js';
 import * as T from './texts.js';
 import { ownerDashboard, startBroadcast, setChannelGate, setAdCampaign, setQuotaPolicy, addSystemGeminiKey, listSystemGeminiKeys, deleteSystemGeminiKey } from '../admin/owner-service.js';
@@ -131,24 +131,44 @@ async function handleGroupText(ctx, text, botInfo) {
   await ctx.replyWithChatAction('typing').catch(() => {});
 }
 
-const KEY_COMMAND = /^\/(?:setapi|setapikey|setopenrouter|setgroupapikey|geminikey(?:@\w+)?\s+add)(?:@\w+)?(?:\s|$)/i;
+// A command carrying a key (not "/geminikey list|remove"), or a bare pasted Google key.
+const KEY_COMMAND = /^\/(?:setapi|setapikey|setopenrouter|setgroupapikey|geminikey)(?:@\w+)?\s+(?!(?:list|remove)(?:\s|$))\S/i;
+const BARE_KEY = /^\s*(?:AIza[\w-]{30,}|AQ\.[\w-]{30,})\s*$/;
 
+async function personalKeys(userId) {
+  return listCredentials({ ownerType: 'user', ownerId: String(userId), provider: 'gemini' });
+}
+
+async function showKeys(ctx, { edit = false } = {}) {
+  const rows = await personalKeys(ctx.from.id);
+  const options = { ...HTML, reply_markup: apiKeyboard(rows) };
+  return edit ? ctx.editMessageText(T.keysScreen(rows), options) : ctx.reply(T.keysScreen(rows), options);
+}
+
+/** The owner's key feeds everyone (system pool); anyone else's key is their own. */
 async function handleApiKey(ctx, args, verifyKey) {
   await ctx.deleteMessage().catch(() => {});
   if (!privateChat(ctx)) return ctx.reply('🔒 پیامت رو پاک کردم. کلید رو فقط تو پی‌وی من بفرست.');
-  const [key = '', extra] = args.trim().split(/\s+/);
-  // A second argument is the old PROJECT_ID; it is accepted and ignored.
-  if (!isPlausibleApiKey(key) || args.trim().split(/\s+/).length > 2) return ctx.reply(T.API_HELP, HTML);
+  const parts = args.trim().split(/\s+/).filter(Boolean);
+  if (parts[0] === 'add') parts.shift();
+  const owner = isPlatformOwner(ctx.from.id, env.ownerId);
+  // Old forms: owner "PROJECT_ID KEY [MODEL]", user "KEY PROJECT_ID".
+  const oldOwnerForm = owner && parts.length > 1;
+  const [projectId, key = '', model] = oldOwnerForm ? parts : [null, parts[0]];
+  if (!isPlausibleApiKey(key)) return showKeys(ctx);
   const verdict = await verifyKey(key);
-  if (verdict === 'invalid') return ctx.reply('<b>❌ گوگل این کلید رو قبول نکرد.</b>\n\nدوباره از AI Studio کپیش کن.', HTML);
+  if (verdict === 'invalid') return ctx.reply('<b>❌ گوگل این کلید رو قبول نکرد.</b>\n\nدوباره کپیش کن و بفرست.', HTML);
   try {
+    if (owner) {
+      const row = await addSystemGeminiKey({ projectId, apiKey: key, model: model || null });
+      return ctx.reply(`<b>✅ کلید ${esc(row.id)} به ربات وصل شد.</b>\n\n<i>همه از این کلید استفاده می‌کنن.</i>`, HTML);
+    }
     const row = await storeCredential({ ownerType: 'user', ownerId: String(ctx.from.id), key, label: 'Personal API', encryptionKey: env.encryptionKey });
-    const poolEnabled = await isFeatureEnabled(FLAGS.SHARED_POOL);
-    await ctx.reply(T.keySaved({ id: row.id, verified: verdict === 'valid', poolEnabled }), { ...HTML, reply_markup: sharingKeyboard(row.id) });
+    await ctx.reply(T.keySaved({ id: row.id, verified: verdict === 'valid' }), HTML);
   } catch (error) { await ctx.reply(`<b>ثبت کلید انجام نشد.</b>\n${esc(error.message)}`, HTML); }
 }
 
-async function showUsage(ctx) {
+async function usageScreen(ctx) {
   const isPrivate = privateChat(ctx);
   const userSettings = await getUserSettings(ctx.from.id);
   const groupSettings = isPrivate ? null : await getGroupSettings(ctx.chat.id);
@@ -158,11 +178,7 @@ async function showUsage(ctx) {
     groupOverride: groupSettings?.daily_limit_override,
     memberGroupOverride: groupSettings?.member_daily_limit_override
   });
-  await ctx.reply(T.usageText(usage), HTML);
-}
-
-async function showMemory(ctx) {
-  await ctx.reply(T.memoryMessage(await listMemories(ctx.chat, ctx.from.id)), HTML);
+  return T.usageText(usage);
 }
 
 async function ownerCommand(ctx, text) {
@@ -172,7 +188,6 @@ async function ownerCommand(ctx, text) {
   }
   if (!isPlatformOwner(ctx.from.id, env.ownerId)) return ctx.reply('⛔ این پنل فقط برای مالک اصلی Alfredo فعاله.');
   const [command, ...parts] = text.trim().split(/\s+/);
-  if (command === '/geminikey' && parts[0] === 'add') await ctx.deleteMessage().catch(() => {});
   if (command === '/owner') {
     const dash = await ownerDashboard();
     return ctx.reply(T.ownerDashboardText(dash), { ...HTML, reply_markup: ownerKeyboard() });
@@ -242,22 +257,15 @@ async function ownerCommand(ctx, text) {
   }
   if (command === '/geminikey') {
     const [action, ...args] = parts;
-    if (action === 'add') {
-      const [projectId, apiKey, model = env.defaultGeminiModel] = args;
-      if (!projectId || !apiKey) return ctx.reply('فرمت: /geminikey add PROJECT_ID API_KEY [MODEL]');
-      const row = await addSystemGeminiKey({ projectId, apiKey, model });
-      await ctx.deleteMessage().catch(() => {});
-      return ctx.reply(`✅ کلید ذخیره شد. شناسه <code>#${esc(row.id)}</code> · پروژه <code>${esc(projectId)}</code>`, HTML);
-    }
     if (action === 'list') {
       const rows = await listSystemGeminiKeys();
-      return ctx.reply(rows.length ? rows.map((r) => `<code>#${esc(r.id)}</code> ${esc(r.project_ref)} · ${esc(r.status)} · خطا: ${esc(r.failure_count)}`).join('\n') : 'هیچ کلید Gemini ثبت نشده.', HTML);
+      return ctx.reply(rows.length ? rows.map((r) => `<code>#${esc(r.id)}</code> ${esc(r.project_ref || '-')} · ${esc(r.status)} · خطا: ${esc(r.failure_count)}`).join('\n') : 'هیچ کلید Gemini ثبت نشده.', HTML);
     }
     if (action === 'remove') {
       const deleted = await deleteSystemGeminiKey(Number(args[0]));
       return ctx.reply(deleted ? 'کلید حذف شد.' : 'شناسه کلید پیدا نشد.');
     }
-    return ctx.reply('فرمان‌ها: /geminikey add PROJECT_ID API_KEY [MODEL] | /geminikey list | /geminikey remove ID');
+    return ctx.reply('<code>/geminikey کلید</code>\n<code>/geminikey list</code>\n<code>/geminikey remove ID</code>', HTML);
   }
   if (command === '/quota') {
     const [scopeType, scopeId, limit, tokens = '0', rpm = '0'] = parts;
@@ -290,7 +298,7 @@ async function ownerCommand(ctx, text) {
   }
 }
 
-const groupText = (settings) => T.groupSettingsText({ toneLabel: TONE_PROFILES[settings.tone_profile]?.label || 'نامشخص', aiEnabled: settings.ai_enabled });
+const groupText = (settings) => T.groupSettingsText({ toneLabel: TONE_PROFILES[settings.tone_profile]?.label || 'نامشخص' });
 
 async function sharedPoolText(actorId) {
   const { enabled, defaultLimit, rows } = await sharedPoolOverview({ actorId });
@@ -323,9 +331,9 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     const isGateVerify = ctx.callbackQuery?.data === 'gate:verify';
     // Removing data or withdrawing consent must work even for blocked or non-member accounts.
     const isDataControl = /^\/(?:deleteaccount|forget|memory|clearhistory|delapikey|mykeys|shareapi(?:@\w+)?\s+off)(?:@\w+)?(?:\s|$)/i.test(commandText)
-      || /^(?:user:delete_account_confirm|share:off:\d+)$/.test(ctx.callbackQuery?.data || '');
+      || /^(?:user:delete_account_confirm|user:forget|key:del:\d+)$/.test(ctx.callbackQuery?.data || '');
     // Never leave a key in the chat, even when the request is rejected below.
-    if (KEY_COMMAND.test(commandText)) await ctx.deleteMessage().catch(() => {});
+    if (KEY_COMMAND.test(commandText) || BARE_KEY.test(commandText)) await ctx.deleteMessage().catch(() => {});
     if (!owner && !isDataControl && ctx.from?.id && await isBlocked(ctx.from.id)) {
       if (ctx.callbackQuery) await ctx.answerCallbackQuery({ text: 'دسترسی این حساب غیرفعال شده.', show_alert: true }).catch(() => {});
       else if (!isStart) await ctx.reply('دسترسی این حساب به Alfredo غیرفعال شده.').catch(() => {});
@@ -347,7 +355,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     if (!privateChat(ctx)) return ctx.reply('تنظیمات شخصی رو توی پی‌وی باز کن. برای گروه /groupsettings رو بزن.');
     await ensureUser(ctx.from);
     const settings = await getUserSettings(ctx.from.id);
-    await ctx.reply(T.settingsText(TONE_PROFILES[settings.tone_profile]?.label), { ...HTML, reply_markup: userSettingsKeyboard(settings.tone_profile) });
+    await ctx.reply('<b>🎭 چطوری باهات حرف بزنم؟</b>', { ...HTML, reply_markup: toneKeyboard('user', settings.tone_profile) });
   });
   bot.command('groupsettings', async (ctx) => {
     if (privateChat(ctx)) return ctx.reply('این دستور رو داخل گروه متصل‌شده اجرا کن.');
@@ -356,8 +364,8 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     const settings = await getGroupSettings(ctx.chat.id);
     await ctx.reply(groupText(settings), { ...HTML, reply_markup: groupSettingsKeyboard(settings) });
   });
-  bot.command('usage', showUsage);
-  bot.command('memory', showMemory);
+  bot.command('usage', async (ctx) => ctx.reply(await usageScreen(ctx), HTML));
+  bot.command('memory', async (ctx) => ctx.reply(T.memoryMessage(await listMemories(ctx.chat, ctx.from.id)), HTML));
   bot.command('clearhistory', async (ctx) => {
     if (!privateChat(ctx)) {
       if (await isBlocked(ctx.from.id)) return ctx.reply('دسترسی این حساب غیرفعال است.');
@@ -391,26 +399,30 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     const count = await forgetMemory(ctx.chat, ctx.from.id, id);
     await ctx.reply(id ? (count ? 'اون مورد حذف شد.' : 'چنین موردی در حافظه این محدوده نبود.') : `${count} مورد از حافظه همین محدوده پاک شد.`);
   });
-  bot.command(['setapi', 'setapikey'], (ctx) => handleApiKey(ctx, ctx.match || '', verifyKey));
+  bot.command(['geminikey', 'setapi', 'setapikey'], async (ctx) => {
+    const args = String(ctx.match || '').trim();
+    if (/^(?:list|remove)(?:\s|$)/i.test(args)) return ownerCommand(ctx, `/geminikey ${args}`);
+    if (args) return handleApiKey(ctx, args, verifyKey);
+    if (!privateChat(ctx)) return ctx.reply('کلید رو تو پی‌وی من بفرست.');
+    return showKeys(ctx);
+  });
   // Unlisted: only tells people with the old habit that OpenRouter is gone (the key is deleted above).
-  bot.command('setopenrouter', (ctx) => ctx.reply('OpenRouter فعلاً پشتیبانی نمی‌شه. از <code>/setapi</code> استفاده کن.', HTML));
+  bot.command('setopenrouter', (ctx) => ctx.reply('OpenRouter فعلاً پشتیبانی نمی‌شه. کلید Gemini بفرست.', HTML));
   bot.command('shareapi', async (ctx) => {
     if (!privateChat(ctx)) return ctx.reply('اشتراک‌گذاری رو تو پی‌وی تنظیم کن.');
     const mode = String(ctx.match || '').trim().toLowerCase();
     if (!['on', 'off'].includes(mode)) return ctx.reply('<code>/shareapi on</code> یا <code>/shareapi off</code>', HTML);
     const changed = await setKeySharing({ userId: ctx.from.id, shared: mode === 'on' });
-    if (!changed) return ctx.reply('کلید فعالی نداری. اول <code>/setapi</code> رو بزن.', HTML);
+    if (!changed) return ctx.reply('کلید فعالی نداری. اول کلیدت رو بفرست.', HTML);
     const note = mode === 'on' && !(await isFeatureEnabled(FLAGS.SHARED_POOL)) ? '\n\n<i>مخزن اشتراکی فعلاً خاموشه.</i>' : '';
     return ctx.reply(T.sharingChanged(mode === 'on') + note, HTML);
   });
-  bot.callbackQuery(/^share:(on|off):(\d+)$/, async (ctx) => {
+  bot.callbackQuery(/^key:del:(\d+)$/, async (ctx) => {
     if (!privateChat(ctx)) return ctx.answerCallbackQuery({ text: 'فقط تو پی‌وی.' });
-    const [, mode, id] = ctx.match;
-    // setKeySharing filters by the caller, so another user's key id does nothing.
-    const changed = await setKeySharing({ userId: ctx.from.id, shared: mode === 'on', credentialId: id });
-    if (!changed) return ctx.answerCallbackQuery({ text: 'این کلید مال تو نیست یا دیگه فعال نیست.', show_alert: true });
-    await ctx.answerCallbackQuery();
-    return ctx.editMessageText(T.sharingChanged(mode === 'on'), HTML);
+    // removeCredential filters by the caller, so another user's key id does nothing.
+    const deleted = await removeCredential({ id: ctx.match[1], ownerType: 'user', ownerId: String(ctx.from.id) });
+    await ctx.answerCallbackQuery({ text: deleted ? 'کلید حذف شد ✅' : 'این کلید پیدا نشد.' });
+    if (deleted) return showKeys(ctx, { edit: true });
   });
   bot.command('delapikey', async (ctx) => {
     if (!privateChat(ctx)) return ctx.reply('برای امنیت، مدیریت کلید شخصی فقط در پی‌وی انجام می‌شه.');
@@ -420,9 +432,8 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     await ctx.reply(deleted ? 'کلید API حذف شد.' : 'کلیدی با این شناسه در حساب تو پیدا نشد.');
   });
   bot.command('mykeys', async (ctx) => {
-    if (!privateChat(ctx)) return ctx.reply('برای امنیت، فهرست کلیدهای شخصی فقط در پی‌وی نمایش داده می‌شه.');
-    const rows = await listCredentials({ ownerType: 'user', ownerId: String(ctx.from.id) });
-    await ctx.reply(T.myKeys(rows), HTML);
+    if (!privateChat(ctx)) return ctx.reply('کلیدها فقط تو پی‌وی نمایش داده می‌شن.');
+    return showKeys(ctx);
   });
   bot.command('setgroupapikey', async (ctx) => {
     if (!privateChat(ctx)) { await ctx.deleteMessage().catch(() => {}); return ctx.reply('برای امنیت پیام حاوی کلید را حذف کردم؛ دستور را در پی‌وی بفرست.'); }
@@ -497,7 +508,6 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
   bot.command('broadcastgroups', (ctx) => ownerCommand(ctx, `/broadcastgroups ${ctx.match || ''}`));
   bot.command('broadcastcancel', (ctx) => ownerCommand(ctx, `/broadcastcancel ${ctx.match || ''}`));
   bot.command('setchannel', (ctx) => ownerCommand(ctx, `/setchannel ${ctx.match || ''}`));
-  bot.command('geminikey', (ctx) => ownerCommand(ctx, `/geminikey ${ctx.match || ''}`));
   bot.command('quota', (ctx) => ownerCommand(ctx, `/quota ${ctx.match || ''}`));
   for (const name of ['unlimited', 'sharedpool', 'sharedlimit', 'subscriptions']) {
     bot.command(name, (ctx) => ownerCommand(ctx, `/${name} ${ctx.match || ''}`));
@@ -509,24 +519,31 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     await ensureUser(ctx.from);
     const [, action, value] = ctx.callbackQuery.data.split(':');
     await ctx.answerCallbackQuery().catch(() => {});
-    if (action === 'start') return ctx.editMessageText(T.MAIN_MENU, { ...HTML, reply_markup: startKeyboard(await getBotUsername(ctx)) });
-    if (action === 'settings') {
-      const settings = await getUserSettings(ctx.from.id);
-      return ctx.editMessageText(T.settingsText(TONE_PROFILES[settings.tone_profile]?.label), { ...HTML, reply_markup: userSettingsKeyboard(settings.tone_profile) });
+    const screen = (body, reply_markup) => ctx.editMessageText(body, { ...HTML, reply_markup });
+    // "settings" is still answered for menus sent by the previous version.
+    if (action === 'start' || action === 'settings') {
+      return screen(T.startText({ name: ctx.from.first_name }), startKeyboard(await getBotUsername(ctx)));
     }
     if (action === 'tone_menu') {
       const settings = await getUserSettings(ctx.from.id);
-      return ctx.editMessageText('<b>🎭 ادبیاتت رو انتخاب کن:</b>', { ...HTML, reply_markup: toneKeyboard('user', settings.tone_profile) });
+      return screen('<b>🎭 چطوری باهات حرف بزنم؟</b>', toneKeyboard('user', settings.tone_profile));
     }
     if (action === 'tone') {
       const selected = normalizeToneProfile(value);
       await pool.query('UPDATE user_settings SET tone_profile=$2,updated_at=now() WHERE user_id=$1', [ctx.from.id, selected]);
-      return ctx.editMessageText(`✅ ادبیاتت شد <b>${esc(TONE_PROFILES[selected].label)}</b>.`, { ...HTML, reply_markup: userSettingsKeyboard(selected) });
+      return screen(`✅ لحنم شد <b>${esc(TONE_PROFILES[selected].label)}</b>.`, backKeyboard());
     }
-    if (action === 'apikey_help') return ctx.reply(T.API_HELP, HTML);
-    if (action === 'usage') return showUsage(ctx);
-    if (action === 'memory') return showMemory(ctx);
-    if (action === 'help') return ctx.reply(T.HELP, HTML);
+    if (action === 'apikey_help') return showKeys(ctx, { edit: true });
+    if (action === 'usage') return screen(await usageScreen(ctx), backKeyboard());
+    if (action === 'memory') {
+      const rows = await listMemories(ctx.chat, ctx.from.id);
+      return screen(T.memoryMessage(rows), memoryKeyboard(rows.length > 0));
+    }
+    if (action === 'forget') {
+      await forgetMemory(ctx.chat, ctx.from.id, null);
+      return screen('✅ حافظه پاک شد.', backKeyboard());
+    }
+    if (action === 'help') return screen(T.HELP, backKeyboard());
     if (action === 'delete_account_confirm') {
       await deleteUserData(ctx.from.id);
       return ctx.editMessageText('✅ حساب و داده‌هات حذف شد. برای شروع دوباره <code>/start</code> رو بفرست.', HTML);
@@ -558,7 +575,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     // Column names come from this fixed map, never from callback data.
     const toggles = {
       auto_toggle: ['auto_participation', 'مشارکت خودجوش'], ai_toggle: ['ai_enabled', 'پاسخ AI'],
-      memory_toggle: ['memory_enabled', 'حافظه گروه'], ads_toggle: ['ads_enabled', 'تبلیغات گروه']
+      memory_toggle: ['memory_enabled', 'حافظه گروه']
     };
     if (!Object.hasOwn(toggles, action)) return ctx.answerCallbackQuery();
     const [column, label] = toggles[action];
@@ -589,7 +606,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     if (action === 'dashboard') return show(T.ownerDashboardText(await ownerDashboard()));
     if (action === 'keys') {
       const rows = await listSystemGeminiKeys();
-      return show(`<b>🔑 کلیدهای سیستمی</b>\n\n${rows.map((r) => `<code>#${esc(r.id)}</code> ${esc(r.project_ref)} · ${esc(r.status)}`).join('\n').slice(0, 3400) || 'خالی'}\n\n<code>/geminikey add PROJECT_ID API_KEY</code>\n<code>/geminikey list</code> · <code>remove ID</code>`);
+      return show(`<b>🔑 کلیدهای سیستمی</b>\n\n${rows.map((r) => `<code>#${esc(r.id)}</code> ${esc(r.project_ref)} · ${esc(r.status)}`).join('\n').slice(0, 3400) || 'خالی'}\n\n<code>/geminikey کلید</code>\n<code>/geminikey list</code> · <code>remove ID</code>`);
     }
     if (action === 'shared') return show(await sharedPoolText(ctx.from.id));
     if (action === 'subscriptions') return show(await subscriptionStatusText());
@@ -609,6 +626,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
   });
 
   bot.on('message:text', async (ctx) => {
+    if (BARE_KEY.test(ctx.message.text)) return handleApiKey(ctx, ctx.message.text, verifyKey);
     if (ctx.message.text.startsWith('/')) return;
     const id = await ensureUser(ctx.from);
     if (ctx.chat.type === 'private') return handlePrivateText(ctx, ctx.message.text);

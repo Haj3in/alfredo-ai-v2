@@ -102,7 +102,7 @@ curl https://bot.example.com/health
 کاربر در پی‌وی Alfredo:
 
 ```text
-/setapi GEMINI_API_KEY
+/geminikey GEMINI_API_KEY
 /shareapi on
 /shareapi off
 /mykeys

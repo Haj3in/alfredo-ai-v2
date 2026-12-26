@@ -4,7 +4,7 @@ import { env, validateEnvironment } from './config/env.js';
 import { pool } from './database/pool.js';
 import { migrate } from './database/migrate.js';
 import { registerHandlers } from './bot/handlers.js';
-import { PUBLIC_COMMANDS, OWNER_COMMANDS } from './bot/commands.js';
+import { PUBLIC_COMMANDS, GROUP_COMMANDS, OWNER_COMMANDS } from './bot/commands.js';
 import { startQueueWorker } from './queue/worker.js';
 import { releaseStaleQuotaReservations } from './quotas/manager.js';
 
@@ -17,6 +17,7 @@ registerHandlers(bot);
 function appLoggerWarn(error) { console.warn('[telegram] owner command scope could not be registered yet:', error.message); }
 
 await bot.api.setMyCommands(PUBLIC_COMMANDS);
+await bot.api.setMyCommands(GROUP_COMMANDS, { scope: { type: 'all_group_chats' } });
 await bot.api.setMyCommands(OWNER_COMMANDS, { scope: { type: 'chat', chat_id: Number(env.ownerId) } })
   .catch((error) => appLoggerWarn(error));
 

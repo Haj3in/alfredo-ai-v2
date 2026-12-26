@@ -219,22 +219,36 @@ test('PostgreSQL integration', { skip }, async (t) => {
     return calls.map((c) => c.text || '').join('\n');
   };
 
-  await t.test('/setapi needs only a key, deletes the message and never echoes it', async () => {
+  await t.test('a pasted key or /geminikey KEY is enough; the message is deleted and never echoed', async () => {
     await reset();
-    const reply = await say(500001, `/setapi ${KEY('mine')}`);
+    const pasted = 'AIzaSyPastedKey_0123456789abcdefghij';
+    for (const text of [pasted, `/geminikey ${KEY('mine')}`]) {
+      const reply = await say(500001, text);
+      assert.ok(calls.some((c) => c.method === 'deleteMessage'));
+      assert.ok(!reply.includes(text.split(' ').at(-1)));
+      assert.ok(!calls.some((c) => c.reply_markup), 'no sharing question');
+    }
+    const rows = await q('SELECT id,owner_type,project_ref,is_shared,encrypted_secret FROM api_credentials ORDER BY id');
+    assert.equal(rows.length, 2);
+    for (const row of rows) {
+      assert.deepEqual([row.owner_type, row.project_ref, row.is_shared], ['user', null, false]);
+      assert.ok(row.encrypted_secret.startsWith('v1.') && !row.encrypted_secret.includes('AIza'));
+    }
+    assert.equal((await q("SELECT count(*)::int AS n FROM jobs WHERE payload::text LIKE '%AIza%'"))[0].n, 0, 'a pasted key never reaches the AI queue');
+    await press(500002, `key:del:${rows[0].id}`);
+    await say(500001, '/shareapi on');
+    assert.equal((await q('SELECT count(*)::int AS n FROM api_credentials WHERE is_shared'))[0].n, 2);
+    await press(500001, `key:del:${rows[0].id}`);
+    assert.equal((await q('SELECT count(*)::int AS n FROM api_credentials'))[0].n, 1);
+  });
+
+  await t.test("the owner's key joins the system pool without a project ID", async () => {
+    await reset();
+    await say(Number(OWNER), `/geminikey ${KEY('owner')}`);
     assert.ok(calls.some((c) => c.method === 'deleteMessage'));
-    assert.ok(!reply.includes(KEY('mine')));
-    const [row] = await q('SELECT id,project_ref,is_shared,encrypted_secret FROM api_credentials');
-    assert.equal(row.project_ref, null);
-    assert.equal(row.is_shared, false);
-    assert.ok(row.encrypted_secret.startsWith('v1.') && !row.encrypted_secret.includes(KEY('mine')));
-    assert.ok(!(await say(500001, '/mykeys')).includes('AIza'));
-    await press(500002, `share:on:${row.id}`);
-    assert.equal((await q('SELECT is_shared FROM api_credentials'))[0].is_shared, false, 'another user cannot share my key');
-    await press(500001, `share:on:${row.id}`);
-    assert.equal((await q('SELECT is_shared FROM api_credentials'))[0].is_shared, true);
-    await say(500001, '/shareapi off');
-    assert.equal((await q('SELECT is_shared FROM api_credentials'))[0].is_shared, false);
+    assert.match(await say(Number(OWNER), '/geminikey list'), /active/);
+    const [row] = await q('SELECT owner_type,project_ref FROM api_credentials');
+    assert.deepEqual(row, { owner_type: 'system', project_ref: null });
   });
 
   await t.test('/setapi rejects malformed and provider-refused keys', async () => {
@@ -265,15 +279,15 @@ test('PostgreSQL integration', { skip }, async (t) => {
 
   await t.test('menus, owner panel and group admin controls render', async () => {
     await reset();
-    for (const command of ['/start', '/help', '/settings', '/usage', '/memory']) assert.ok(await say(700001, command), command);
-    for (const data of ['user:start', 'user:settings', 'user:tone_menu', 'user:apikey_help', 'user:usage', 'user:memory', 'user:help']) await press(700001, data);
+    for (const command of ['/start', '/help', '/settings', '/usage', '/memory', '/geminikey', '/mykeys']) assert.ok(await say(700001, command), command);
+    for (const data of ['user:start', 'user:settings', 'user:tone_menu', 'user:apikey_help', 'user:usage', 'user:memory', 'user:forget', 'user:help']) await press(700001, data);
     for (const id of ['dashboard', 'usage', 'keys', 'shared', 'subscriptions', 'quotas', 'users', 'unlimited', 'ads', 'broadcast', 'channel', 'settings']) assert.ok(await press(Number(OWNER), `owner:${id}`), id);
     const groupChat = { id: -100600, type: 'supergroup', title: 'g' };
     memberStatus = 'administrator';
     await say(700001, '/bind', groupChat);
     assert.match(await say(700001, '/groupsettings', groupChat), /تنظیمات گروه/);
     await press(700001, 'group:ads_toggle', groupChat);
-    assert.equal((await q('SELECT ads_enabled FROM group_settings WHERE chat_id=-100600'))[0].ads_enabled, false);
+    assert.equal((await q('SELECT ads_enabled FROM group_settings WHERE chat_id=-100600'))[0].ads_enabled, true, 'group ads are no longer a group setting');
     memberStatus = 'member';
     await press(700002, 'group:ai_toggle', groupChat);
     assert.equal((await q('SELECT ai_enabled FROM group_settings WHERE chat_id=-100600'))[0].ai_enabled, true);

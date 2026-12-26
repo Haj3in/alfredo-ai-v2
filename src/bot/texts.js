@@ -8,95 +8,74 @@ export const AI_NOTICE = '<i>پیام‌هایی که برای گرفتن جوا
 export const startText = ({ name, needsChannel }) => lines(
   `<b>👋 سلام ${esc(name || 'رفیق')}! من Alfredo هستم.</b>`,
   '',
-  'دستیار هوشمند و رفیق پرروی تو.',
-  '',
-  ...(needsChannel
-    ? ['📢 اول عضو کانال رسمی شو، بعد «بررسی عضویت» رو بزن.']
-    : ['<b>از اینجا شروع کن:</b>', '', '🔑 اتصال API شخصی', '🎭 تنظیم ادبیات', '📊 مشاهده سهمیه', '🧠 حافظه گفتگو', '➕ افزودن به گروه']),
+  needsChannel ? '📢 اول عضو کانال شو، بعد «بررسی عضویت» رو بزن.' : 'هر چی خواستی همین‌جا بنویس تا جواب بدم.',
   '',
   AI_NOTICE
 );
 
-export const MAIN_MENU = '<b>🏠 منوی اصلی</b>\n\nیکی رو انتخاب کن:';
-
 export const HELP = lines(
   '<b>📖 راهنما</b>',
   '',
-  '<b>پی‌وی</b>',
-  'فقط پیام بده؛ جواب می‌دم.',
-  '<code>/settings</code> ادبیات و تنظیمات',
-  '<code>/usage</code> سهمیه امروز',
-  '<code>/memory</code> حافظه',
-  '<code>/setapi</code> اتصال API خودت',
+  '💬 فقط پیام بده، جواب می‌دم.',
+  '🔑 کلید Gemini داری؟ همین‌جا بفرستش.',
+  '👥 گروه: اضافه‌ام کن و <code>/bind</code> بزن.',
   '',
-  '<b>گروه</b>',
-  'اضافه‌ام کن و ادمین <code>/bind</code> بزنه.',
-  'بعدش صدام کن یا روی پیامم ریپلای کن.',
-  '<code>/groupsettings</code> تنظیمات گروه'
+  '<code>/start</code> منو'
 );
 
 export const API_HELP = lines(
-  '<b>🔑 اتصال API شخصی</b>',
+  '<b>🔑 اتصال کلید Gemini</b>',
   '',
-  'کلید Gemini رو از Google AI Studio بگیر و همین‌جا بفرست:',
-  '<code>/setapi YOUR_GEMINI_API_KEY</code>',
+  'کلیدت رو از گوگل بگیر و <b>همین‌جا بفرست</b>. تمام.',
   '',
-  '• کلید رمزنگاری می‌شه و پیامت پاک می‌شه',
-  '• <code>/mykeys</code> کلیدهای من',
-  '• <code>/shareapi on</code> یا <code>off</code> اشتراک‌گذاری',
-  '• <code>/delapikey ID</code> حذف'
+  '<i>یا: <code>/geminikey کلید</code></i>'
 );
 
-export const keySaved = ({ id, verified, poolEnabled }) => lines(
-  `<b>✅ کلید #${esc(id)} ذخیره شد.</b>`,
-  ...(verified ? [] : ['<i>الان نتونستم اعتبارش رو پیش گوگل چک کنم؛ موقع استفاده معلوم می‌شه.</i>']),
+export const keySaved = ({ id, verified }) => lines(
+  `<b>✅ کلید ${esc(id)} وصل شد.</b>`,
+  ...(verified ? [] : ['<i>الان نتونستم پیش گوگل چکش کنم.</i>']),
   '',
-  'می‌خوای بقیه هم (با سقف روزانه) ازش استفاده کنن؟',
-  '<i>با اجازه دادن، پیام بقیه کاربرها با کلید تو پردازش می‌شه و از سهمیه گوگلِ تو کم می‌شه. قوانین گوگل درباره اشتراک کلید رو خودت در نظر بگیر.</i>',
-  ...(poolEnabled ? [] : ['<i>مخزن اشتراکی فعلاً خاموشه؛ انتخابت ذخیره می‌مونه.</i>'])
+  '<i>فقط برای خودته. اگه خواستی بقیه هم استفاده کنن: <code>/shareapi on</code></i>'
 );
 
 export const sharingChanged = (on) => (on
-  ? '<b>🤝 اشتراک‌گذاری روشن شد.</b>\n\nهر وقت خواستی: <code>/shareapi off</code>'
-  : '<b>🔒 فقط استفاده شخصی.</b>\n\nکلیدت از مخزن عمومی خارج شد و برای خودت فعاله.');
+  ? lines('<b>🤝 ممنون! کلیدت با بقیه هم مشترک شد.</b>', '', '<i>پیام بقیه از سهمیه گوگلِ تو خرج می‌شه. خاموش کردن: <code>/shareapi off</code></i>')
+  : '<b>🔒 کلیدت دیگه فقط برای خودته.</b>');
 
 const KEY_STATUS = { active: '🟢 فعال', cooldown: '🟡 استراحت', invalid: '🔴 نامعتبر', disabled: '⚫ غیرفعال' };
 
-export const myKeys = (rows) => (rows.length
-  ? lines('<b>🔑 کلیدهای من</b>', '', ...rows.map((r) => `<code>#${esc(r.id)}</code> ${KEY_STATUS[r.status] || esc(r.status)} · ${r.is_shared ? '🤝 اشتراکی' : '🔒 شخصی'}`))
-  : 'هنوز کلیدی ثبت نکردی.\n<code>/setapi YOUR_GEMINI_API_KEY</code>');
+export const keysScreen = (rows) => (rows.length
+  ? lines('<b>🔑 کلیدهای تو</b>', '', ...rows.map((r) => `<code>${esc(r.id)}</code> ${KEY_STATUS[r.status] || esc(r.status)}${r.is_shared ? ' · 🤝 مشترک' : ''}`), '', '<i>کلید جدید رو همین‌جا بفرست.</i>')
+  : API_HELP);
 
-const SCOPE_LABELS = { global: 'کل پلتفرم', user: 'شخصی', group: 'گروه', member_group: 'سهم تو در گروه' };
-const ACCOUNT_LABELS = { regular: 'حساب عادی', subscription: 'اشتراک فعال', exempt: 'معاف از سهمیه شخصی' };
-
+/** Only what a normal person needs: how many messages are used and allowed. */
 export function usageText({ account, subscription, rows }) {
-  const header = ['<b>📊 سهمیه امروز</b>', `وضعیت: <b>${ACCOUNT_LABELS[account]}</b>`];
-  if (subscription) header.push(`پلن: ${esc(subscription.plan_name)} تا <code>${esc(new Date(subscription.expires_at).toISOString().slice(0, 10))}</code>`);
-  const body = rows.map((row) => {
+  const labels = { user: 'پیام‌های تو', member_group: 'سهم تو در این گروه', group: 'کل گروه' };
+  const body = rows.filter((row) => labels[row.scope]).map((row) => {
     const limit = row.exempt ? 'نامحدود شخصی' : row.limit || 'نامحدود';
-    const tokens = row.tokenLimit ? ` از ${row.tokenLimit}` : '';
-    return `• <b>${SCOPE_LABELS[row.scope]}:</b> ${row.used + row.reserved} از ${limit}\n   <i>توکن: ${row.tokens}${tokens}${row.perMinute ? ` · ${row.perMinute} در دقیقه` : ''}</i>`;
+    return `${labels[row.scope]}: <b>${row.used + row.reserved}</b> از <b>${limit}</b>`;
   });
-  return lines(...header, '', ...body, '', '<i>روز بر اساس ساعت تهران حساب می‌شه.</i>');
+  const plan = account === 'subscription'
+    ? [`<i>اشتراک ${esc(subscription.plan_name)} تا ${esc(new Date(subscription.expires_at).toISOString().slice(0, 10))}</i>`]
+    : [];
+  return lines('<b>📊 امروز</b>', '', ...body, ...plan);
 }
 
 export const memoryText = (rows) => (rows.length
-  ? lines('<b>🧠 حافظه این گفتگو</b>', '', ...rows.map((r) => `<code>#${esc(r.id)}</code> ${esc(r.content)}`), '', '<i>حذف: <code>/forget ID</code></i>').slice(0, 3900)
-  : '<b>🧠 حافظه خالیه.</b>\n\nبرای ثبت: <code>/remember متن</code>');
+  ? lines('<b>🧠 چیزایی که یادمه</b>', '', ...rows.map((r) => `• ${esc(r.content)}`))
+  : '<b>🧠 هنوز چیزی یادم ندادی.</b>\n\nبنویس: <code>/remember متن</code>');
 
 /** Keeps the list under Telegram's limit without cutting through an HTML tag. */
 export function memoryMessage(rows) {
   let visible = rows;
-  while (visible.length > 1 && memoryText(visible).length >= 3900) visible = visible.slice(0, -1);
+  while (visible.length > 1 && memoryText(visible).length > 3900) visible = visible.slice(0, -1);
   return memoryText(visible);
 }
 
-export const settingsText = (toneLabel) => `<b>⚙️ تنظیمات شخصی</b>\n\nادبیات فعلی: <b>${esc(toneLabel)}</b>`;
-
-export const groupSettingsText = ({ toneLabel, aiEnabled }) => lines(
+export const groupSettingsText = ({ toneLabel }) => lines(
   '<b>⚙️ تنظیمات گروه</b>', '',
-  `ادبیات: <b>${esc(toneLabel)}</b>`,
-  `پاسخ هوش مصنوعی: <b>${aiEnabled ? 'روشن' : 'خاموش'}</b>`
+  `لحن: <b>${esc(toneLabel)}</b>`,
+  'برای روشن/خاموش روی دکمه‌ها بزن.'
 );
 
 export const QUOTA_EXCEEDED = '<b>⛽ سهمیه تموم شده.</b>\n\nیه کم بعد یا فردا دوباره امتحان کن.\n<code>/usage</code>';

@@ -1,18 +1,31 @@
 import { TONE_PROFILES } from '../personality/profiles.js';
 
+const back = { text: '⬅️ برگشت', callback_data: 'user:start' };
+
 export function startKeyboard(botUsername, { channelUrl = null, joined = null } = {}) {
-  const rows = [
-    [{ text: '🔑 اتصال API شخصی', callback_data: 'user:apikey_help' }],
-    [{ text: '🎭 ادبیات', callback_data: 'user:tone_menu' }, { text: '📊 سهمیه', callback_data: 'user:usage' }],
-    [{ text: '🧠 حافظه', callback_data: 'user:memory' }, { text: '⚙️ تنظیمات', callback_data: 'user:settings' }],
-    [{ text: '➕ افزودن به گروه', url: `https://t.me/${botUsername}?startgroup=true` }],
-    [{ text: '📖 راهنما', callback_data: 'user:help' }]
-  ];
-  if (channelUrl && !joined) rows.unshift(
+  if (channelUrl && !joined) return { inline_keyboard: [
     [{ text: '📢 عضویت در کانال', url: channelUrl }],
     [{ text: '🔄 بررسی عضویت', callback_data: 'gate:verify' }]
-  );
-  return { inline_keyboard: rows };
+  ] };
+  return { inline_keyboard: [
+    [{ text: '🔑 اتصال کلید', callback_data: 'user:apikey_help' }, { text: '🎭 لحن', callback_data: 'user:tone_menu' }],
+    [{ text: '📊 سهمیه', callback_data: 'user:usage' }, { text: '🧠 حافظه', callback_data: 'user:memory' }],
+    [{ text: '➕ افزودن به گروه', url: `https://t.me/${botUsername}?startgroup=true` }]
+  ] };
+}
+
+export const backKeyboard = () => ({ inline_keyboard: [[back]] });
+
+export function apiKeyboard(keys = []) {
+  return { inline_keyboard: [
+    ...keys.map((key) => [{ text: `🗑 حذف کلید ${key.id}`, callback_data: `key:del:${key.id}` }]),
+    [{ text: '🌐 گرفتن کلید از گوگل', url: 'https://aistudio.google.com/apikey' }],
+    [back]
+  ] };
+}
+
+export function memoryKeyboard(hasMemories) {
+  return { inline_keyboard: [...(hasMemories ? [[{ text: '🗑 پاک کردن حافظه', callback_data: 'user:forget' }]] : []), [back]] };
 }
 
 export function toneKeyboard(scope = 'user', selected = 'unfiltered') {
@@ -20,33 +33,15 @@ export function toneKeyboard(scope = 'user', selected = 'unfiltered') {
     text: `${selected === id ? '✅ ' : ''}${profile.label}`,
     callback_data: `${scope}:tone:${id}`
   }]);
-  rows.push([{ text: '⬅️ بازگشت', callback_data: scope === 'user' ? 'user:settings' : 'group:settings' }]);
+  rows.push([{ text: '⬅️ برگشت', callback_data: scope === 'user' ? 'user:start' : 'group:settings' }]);
   return { inline_keyboard: rows };
 }
 
-export function userSettingsKeyboard(profile = 'unfiltered') {
-  return { inline_keyboard: [
-    [{ text: `🎭 ادبیات: ${TONE_PROFILES[profile]?.label || 'خودمانی'}`, callback_data: 'user:tone_menu' }],
-    [{ text: '🔑 API شخصی', callback_data: 'user:apikey_help' }],
-    [{ text: '🧠 حافظه', callback_data: 'user:memory' }],
-    [{ text: '⬅️ بازگشت', callback_data: 'user:start' }]
-  ] };
-}
-
 export function groupSettingsKeyboard(settings) {
-  const state = (value) => (value ? 'روشن' : 'خاموش');
+  const mark = (value) => (value ? '✅' : '❌');
   return { inline_keyboard: [
-    [{ text: '🎭 ادبیات گروه', callback_data: 'group:tone_menu' }],
-    [{ text: `🤖 AI: ${state(settings.ai_enabled)}`, callback_data: 'group:ai_toggle' }, { text: `💬 خودجوش: ${state(settings.auto_participation)}`, callback_data: 'group:auto_toggle' }],
-    [{ text: `🧠 حافظه: ${state(settings.memory_enabled)}`, callback_data: 'group:memory_toggle' }],
-    [{ text: `📢 تبلیغات گروه: ${state(settings.ads_enabled)}`, callback_data: 'group:ads_toggle' }]
-  ] };
-}
-
-export function sharingKeyboard(credentialId) {
-  return { inline_keyboard: [
-    [{ text: '🤝 استفاده اشتراکی مجاز است', callback_data: `share:on:${credentialId}` }],
-    [{ text: '🔒 فقط استفاده شخصی', callback_data: `share:off:${credentialId}` }]
+    [{ text: `${mark(settings.ai_enabled)} جواب دادن`, callback_data: 'group:ai_toggle' }, { text: `${mark(settings.auto_participation)} پریدن وسط بحث`, callback_data: 'group:auto_toggle' }],
+    [{ text: `${mark(settings.memory_enabled)} حافظه`, callback_data: 'group:memory_toggle' }, { text: '🎭 لحن', callback_data: 'group:tone_menu' }]
   ] };
 }
 

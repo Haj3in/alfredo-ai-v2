@@ -649,3 +649,16 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED
 - **Next:** Backup، بازبینی و Merge، سپس لاگ Migration و `/health` در Altare.
 - **Local sync:** پس از Merge: `git pull --rebase origin main`.
+
+
+## 2026-12-26T22:08:04+02:00 — Claude — ساده‌سازی رابط کاربر به دستور مدیر پروژه
+
+- **Status:** APPLIED ON BRANCH; awaiting review/merge
+- **Commit/Branch:** `feat/api-quota-subscription-ui`، PR #2
+- **Files:** `src/bot/*`، `src/index.js`، `src/admin/owner-service.js`، `tests/`
+- **Change:** منوی کوتاه؛ حذف دکمه تبلیغات گروه و دکمه‌های رضایت اشتراک؛ کلید با ارسال خود کلید یا `/geminikey KEY` ثبت می‌شود؛ کلید مالک وارد Pool سیستمی می‌شود و Project ID اختیاری است (cooldown سطح همان کلید).
+- **Reason:** دستور حسین. این موارد جایگزین الزام دکمه رضایت و دکمه تبلیغات گروه در مأموریت قبلی است. اشتراک کلید همچنان فقط با `/shareapi on` خود کاربر است.
+- **Tests:** در CI روی PR ثبت می‌شود.
+- **Deploy:** NOT DEPLOYED
+- **Next:** بازبینی و Merge.
+- **Local sync:** پس از Merge: `git pull --rebase origin main`.

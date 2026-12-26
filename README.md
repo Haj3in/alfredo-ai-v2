@@ -90,7 +90,7 @@ A daily request, daily token or per-minute limit of `0` is treated as unlimited 
 
 - `/start` — onboarding
 - `/settings` — personal tone and key setup
-- `/setapi GEMINI_KEY` — personal Gemini key (no project ID; `/setapikey` is an alias)
+- `/geminikey KEY` (or just paste the key) — personal Gemini key; the owner's key joins the system pool
 - `/shareapi on|off` — opt a personal key in or out of the shared pool
 - `/mykeys` and `/delapikey ID` — list/remove personal keys
 - `/setgroupapikey CHAT_ID GEMINI_KEY GOOGLE_PROJECT_ID`, `/groupkeys CHAT_ID` and `/delgroupkey CHAT_ID KEY_ID` — group admin's dedicated Gemini key (configured in private chat)

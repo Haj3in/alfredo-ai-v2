@@ -1,26 +1,19 @@
 export const PUBLIC_COMMANDS = [
-  { command: 'start', description: 'منوی اصلی' },
-  { command: 'help', description: 'راهنما' },
-  { command: 'settings', description: 'تنظیمات شخصی' },
-  { command: 'usage', description: 'سهمیه و مصرف' },
-  { command: 'memory', description: 'حافظه گفتگو' },
-  { command: 'remember', description: 'ثبت در حافظه' },
-  { command: 'forget', description: 'حذف حافظه' },
-  { command: 'clearhistory', description: 'پاک‌کردن تاریخچه' },
-  { command: 'setapi', description: 'اتصال API شخصی Gemini' },
-  { command: 'shareapi', description: 'اشتراک‌گذاری API: روشن/خاموش' },
-  { command: 'mykeys', description: 'کلیدهای من' },
-  { command: 'delapikey', description: 'حذف کلید' },
-  { command: 'bind', description: 'اتصال گروه' },
+  { command: 'start', description: 'منو' },
+  { command: 'geminikey', description: 'اتصال کلید' },
+  { command: 'usage', description: 'سهمیه امروز' },
+  { command: 'help', description: 'راهنما' }
+];
+
+export const GROUP_COMMANDS = [
+  { command: 'bind', description: 'راه‌اندازی در گروه' },
   { command: 'groupsettings', description: 'تنظیمات گروه' },
-  { command: 'setgroupapikey', description: 'API اختصاصی گروه' },
-  { command: 'groupkeys', description: 'کلیدهای گروه' },
-  { command: 'delgroupkey', description: 'حذف کلید گروه' },
-  { command: 'deleteaccount', description: 'حذف حساب و داده‌ها' }
+  { command: 'usage', description: 'سهمیه امروز' }
 ];
 
 export const OWNER_COMMANDS = [
   { command: 'owner', description: 'پنل مالک' },
+  { command: 'start', description: 'منو' },
   { command: 'unlimited', description: 'معافیت از سهمیه شخصی' },
   { command: 'geminikey', description: 'کلیدهای سیستمی' },
   { command: 'sharedpool', description: 'مخزن اشتراکی' },
