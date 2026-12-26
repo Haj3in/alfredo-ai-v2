@@ -34,7 +34,7 @@ async function ownerAiUnavailableNotice({ userId, chatType, error }) {
 
   const details = Array.isArray(error?.details) ? error.details.map(String) : [String(error?.message || '')];
   const codes = details.map((item) => {
-    const match = item.match(/HTTP[_ ](\\d{3})/i);
+    const match = item.match(/HTTP[_ ](\d{3})/i);
     return match ? Number(match[1]) : null;
   }).filter(Boolean);
   const counts = await pool.query(
