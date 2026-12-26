@@ -7,7 +7,7 @@ import { saveConversationTurn } from '../memory/repository.js';
 import { reserveQuota, finishQuota } from '../quotas/manager.js';
 import { generateCompletion } from '../ai/orchestrator.js';
 import { maybeGetAd, recordAdImpression } from '../ads/service.js';
-import { HTML } from '../bot/html.js';
+import { HTML, esc } from '../bot/html.js';
 import { QUOTA_EXCEEDED, AI_UNAVAILABLE } from '../bot/texts.js';
 import { claimJob, completeJob, retryJob, enqueueJob, extendJobLock } from './repository.js';
 import { getUserSettings, getGroupSettings, isBlocked } from '../database/repository.js';
@@ -27,6 +27,76 @@ async function reserveAutoGroupAttempt(chatId) {
      RETURNING auto_attempts_today,auto_daily_limit`, [chatId]
   );
   return result.rowCount > 0;
+}
+
+async function ownerAiUnavailableNotice({ userId, chatType, error }) {
+  if (chatType !== 'private' || String(userId) !== String(env.ownerId)) return AI_UNAVAILABLE;
+
+  const details = Array.isArray(error?.details) ? error.details.map(String) : [String(error?.message || '')];
+  const codes = details.map((item) => {
+    const match = item.match(/HTTP[_ ](\\d{3})/i);
+    const status = match ? Number(match[1]) : null;
+    if (status === 400 && /API_KEY_INVALID|API key not valid|API key expired/i.test(item)) return 401;
+    return status;
+  }).filter(Boolean);
+  const counts = await pool.query(
+    `SELECT owner_type,status,count(*)::int AS n
+     FROM api_credentials
+     WHERE provider='gemini' AND (
+       (owner_type='system' AND owner_id='platform') OR
+       (owner_type='user' AND owner_id=$1)
+     )
+     GROUP BY owner_type,status`,
+    [String(userId)]
+  ).catch(() => ({ rows: [] }));
+  const status = {};
+  for (const row of counts.rows) status[`${row.owner_type}:${row.status}`] = row.n;
+  const active = (status['system:active'] || 0) + (status['user:active'] || 0);
+  let diagnosis = 'کلیدهای موجود درخواست را نپذیرفتند؛ از روی پیام عمومی نمی‌شود علت قطعی را حدس زد.';
+  let action = 'فهرست مدل‌ها را بروزرسانی و «تست مدل فعال» را اجرا کن.';
+
+  if (!codes.length && details.some((item) => /no usable Gemini key/i.test(item))) {
+    diagnosis = 'هیچ کلید Gemini قابل استفاده‌ای برای این درخواست پیدا نشد؛ ممکن است کلید ثبت نشده، نامعتبر یا در Cooldown باشد.';
+    action = 'وضعیت کلیدهای سیستمی و کلید شخصی را در پنل مالک بررسی کن.';
+  } else if (details.some((item) => /skipped: selected model is not listed/i.test(item))) {
+    diagnosis = 'مدل انتخاب‌شده در فهرست بعضی پروژه‌ها نیست و کلیدهای آن پروژه‌ها برای جلوگیری از خطای تکراری کنار گذاشته شدند.';
+    action = 'فهرست را دوباره بروزرسانی کن یا مدلی را انتخاب کن که در پروژه‌های بیشتری موجود است.';
+  } else if (codes.includes(429)) {
+    diagnosis = 'گوگل محدودیت سهمیه یا نرخ درخواست برگردانده است.';
+    action = 'بخش Usage پروژه را در Google AI Studio بررسی کن؛ چند کلید از یک پروژه سهمیه جدا ایجاد نمی‌کنند.';
+  } else if (codes.includes(403)) {
+    diagnosis = 'Google دسترسی پروژه را رد کرده است؛ ممکن است پروژه محدود یا فاقد دسترسی به Gemini API باشد.';
+    action = 'وضعیت پروژه و API Key را در Google AI Studio بررسی کن.';
+  } else if (codes.includes(404)) {
+    diagnosis = 'مدل برای یکی از پروژه‌ها در مسیر تولید پاسخ پیدا نشده یا دسترسی تولید آن وجود ندارد.';
+    action = 'فهرست زنده را بروزرسانی کن و فقط مدلی را انتخاب کن که در فهرست کلید فعال دیده می‌شود.';
+  } else if (codes.includes(400)) {
+    diagnosis = 'گوگل درخواست را نپذیرفته است؛ احتمال ناسازگاری مدل یا پارامترها وجود دارد.';
+    action = 'مدل را با دکمه تست بررسی کن؛ کد ۴۰۰ به‌تنهایی نشانه تمام‌شدن سهمیه نیست.';
+  } else if (codes.includes(401)) {
+    diagnosis = 'احراز هویت API Key رد شده است.';
+    action = 'کلید Gemini را در Google AI Studio بررسی و در صورت نیاز با کلید معتبر جایگزین کن.';
+  } else if (codes.some((code) => code >= 500)) {
+    diagnosis = 'سرویس Gemini خطای موقت سرور داده است.';
+    action = 'کمی بعد دوباره تست کن؛ اگر ادامه داشت، لاگ Altare را بررسی می‌کنیم.';
+  } else if (details.some((item) => /TIMEOUT|NETWORK/i.test(item))) {
+    diagnosis = 'اتصال به سرویس Google Timeout یا خطای شبکه داشته است.';
+    action = 'خروجی شبکه و Runtime Logs در Altare را بررسی کن.';
+  }
+
+  const codeSummary = [...new Set(codes)].sort((a, b) => a - b).map((code) => `HTTP ${code}`).join('، ') || 'کد HTTP ثبت نشده';
+  return [
+    '<b>😵 درخواست AI ناموفق بود — گزارش مخصوص مالک</b>',
+    '',
+    `مدل انتخاب‌شده: <code>${esc(error?.model || 'نامشخص')}</code>`,
+    `کلیدهای فعال: ${active} · سیستمی نامعتبر: ${status['system:invalid'] || 0} · در انتظار: ${status['system:cooldown'] || 0}`,
+    `کدهای ثبت‌شده: ${esc(codeSummary)}`,
+    '',
+    `<b>تشخیص احتمالی:</b> ${diagnosis}`,
+    `<b>اقدام بعدی:</b> ${action}`,
+    '',
+    '<i>کلید API یا متن پیام در این گزارش نمایش داده نمی‌شود.</i>'
+  ].join('\n');
 }
 
 async function processAiReply(bot, payload) {
@@ -69,7 +139,8 @@ async function processAiReply(bot, payload) {
   } catch (error) {
     await finishQuota(reservation, { commit: false }).catch(() => {});
     console.error('[ai] provider chain exhausted', { userId, chatId, details: error.details || error.message });
-    await bot.api.sendMessage(chatId, AI_UNAVAILABLE, {
+    const failureNotice = await ownerAiUnavailableNotice({ userId, chatType, error });
+    await bot.api.sendMessage(chatId, failureNotice, {
       ...HTML,
       reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true }
     }).catch((sendError) => console.error('[telegram] failed to send provider failure notice', sendError.message));

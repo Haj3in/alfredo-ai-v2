@@ -4,8 +4,8 @@ import { pool } from '../database/pool.js';
 import { getAvailableCredentials, revealCredential, markCredentialSuccess, markCredentialFailure } from './key-pool.js';
 import { listSharedCandidates, reserveSharedUse } from './shared-pool.js';
 import { requestGemini } from './providers/gemini.js';
-import { getPlatformGeminiModel } from './model-settings.js';
-import { resolveGeminiModel } from './models.js';
+import { getPlatformAiSettings } from './model-settings.js';
+import { modelIsListedForCredential, resolveGeminiModel } from './models.js';
 
 async function logUsage({ requestId, userId, chatId, model, credential, source, result, status, errorCode }) {
   const keyOwnerId = credential?.owner_type === 'user' ? credential.owner_id : null;
@@ -29,11 +29,18 @@ export async function generateCompletion({ userId, chatId, chatType, messages, p
   const isPrivate = chatType === 'private';
   const tried = new Set();
   const cooledProjects = new Set();
-  const platformDefaultModel = await getPlatformGeminiModel();
+  const aiSettings = await getPlatformAiSettings();
+  const platformDefaultModel = aiSettings.default_gemini_model || env.defaultGeminiModel;
+  const modelCatalog = aiSettings.model_catalog || null;
+  let skippedSystemCredentials = 0;
 
   async function attempt(credential, source) {
     if (credential.project_ref && cooledProjects.has(credential.project_ref)) return null;
     const model = resolveGeminiModel({ credentialModel: credential.model, preferredModel, defaultModel: platformDefaultModel || env.defaultGeminiModel });
+    if (source === 'system' && modelCatalog && !modelIsListedForCredential(modelCatalog, credential.id, model)) {
+      skippedSystemCredentials += 1;
+      return null;
+    }
     let result;
     try {
       const apiKey = revealCredential(credential, env.encryptionKey);
@@ -69,6 +76,8 @@ export async function generateCompletion({ userId, chatId, chatType, messages, p
 
   const failure = new Error('تمام مسیرهای هوش مصنوعی ناموفق بودند.');
   failure.code = 'AI_PROVIDERS_EXHAUSTED';
+  failure.model = platformDefaultModel;
   failure.details = errors.length ? errors.slice(0, 12) : ['no usable Gemini key'];
+  if (skippedSystemCredentials) failure.details.unshift(`${skippedSystemCredentials} system credential(s) skipped: selected model is not listed for these keys`);
   throw failure;
 }

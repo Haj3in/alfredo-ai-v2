@@ -743,3 +743,35 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Merge/Deploy:** PR #5 remains open until the latest head check completes. NOT MERGED and NOT DEPLOYED at this log entry.
 - **Next:** Confirm the final PR check, then merge and verify Altare deployment and Telegram owner-panel selection.
 - **Local sync:** Only after merge and only if the local working tree is clean: `git pull --rebase origin main`.
+
+
+## 2026-12-26T20:57:54.541Z (2026-12-26T22:57:54+02:00 Europe/Helsinki) — ChatGPT — کاتالوگ زنده Gemini، تست مدل، تشخیص خطای AI و خطاب طبیعی
+
+- **Status:** IMPLEMENTED ON BRANCH; awaiting CI.
+- **Branch:** `feat/live-gemini-catalog-and-diagnostics`; based on current main commit `7a4917e6c0ddd99da742c27b08b3ddfc90727d16` (which includes PR #5).
+- **Dynamic model catalog:** مدل‌های ثابت قبلی جایگزین فهرست قابل بروزرسانی از مسیر رسمی OpenAI-compatible Gemini Models شدند: `GET https://generativelanguage.googleapis.com/v1beta/openai/models` با `Authorization: Bearer`. دریافت به تفکیک API Key سیستمی انجام و در `global_settings.ai.model_catalog` ذخیره می‌شود.
+- **Owner UI:** صفحه مدل‌ها فهرست زنده، زمان آخرین بروزرسانی، وضعیت Keyها، مدل پیش‌فرض و تعداد کلیدهای دارای Model Override را نشان می‌دهد. فهرست صفحه‌بندی شده است و دکمه‌های «بروزرسانی فهرست» و «تست مدل فعال» دارد.
+- **Selection safety:** انتخاب مدل جدید ابتدا با یک درخواست کوتاه واقعی آزمایش می‌شود؛ تنها در صورت موفقیت، مدل پیش‌فرض ذخیره می‌شود. در نتیجه انتخاب مدل غیرقابل‌استفاده مدل قبلی را خراب نمی‌کند. تست واقعی اندکی از سهمیه مدل مصرف می‌کند.
+- **Model filtering:** مدل‌های غیرمتنی/غیرچتی مانند embedding، audio، speech، TTS، Live، تصویر و ویدئو از منوی چت حذف می‌شوند. شناسه‌ها محدود به طول امن برای Telegram callback هستند.
+- **Per-key capability:** فهرست به تفکیک کلید نگه داشته می‌شود. کلید سیستمی‌ای که مدل انتخابی در پاسخ فهرست آن وجود ندارد، برای آن مدل امتحان نمی‌شود؛ کلیدهایی که هنگام دریافت فهرست قابل بررسی نبوده‌اند همچنان در مسیر عادی قابل امتحان هستند.
+- **AI failure diagnostics:** فقط در گفت‌وگوی خصوصی مالک، پیام عمومی «هیچ مسیر AI جواب نمی‌دهد» با گزارش امن جایگزین می‌شود: مدل منتخب، تعداد کلیدهای فعال/نامعتبر/Cooldown، کدهای HTTP و اقدام پیشنهادی برای 400/401/403/404/429/5xx/Timeout. کلید API و متن کاربر نمایش داده نمی‌شود؛ سایر کاربران همان پیام عمومی را می‌بینند.
+- **Natural invocation:** الگوهای خطاب فارسی/انگلیسی Alfredo گسترش یافتند (سلام/راستی/داداش/Hey/Hi، «نظرت؟»، «یه نگاه»، «کمک کن»، «can you»، پاسخ به پیام بات و mention). ذکر اتفاقی نام یا عباراتی مثل Alfredo sauce نباید trigger شود. این تشخیص قاعده‌محور است؛ تصمیم‌گیری معنایی از طریق مدل برای همه پیام‌های گروه فعال نشده تا مصرف و پاسخ‌های ناخواسته ایجاد نکند.
+- **Files:** `src/ai/models.js`, `src/ai/model-settings.js`, `src/ai/model-catalog.js`, `src/ai/orchestrator.js`, `src/bot/keyboards.js`, `src/bot/handlers.js`, `src/personality/invocation.js`, `src/queue/worker.js`, `tests/models.test.js`, `tests/core.test.js`, this log.
+- **Database:** بدون Migration جدید؛ فقط JSON تنظیمات موجود در `global_settings.ai` و جدول `ai_usage` استفاده می‌شوند.
+- **Tests:** تست parser کاتالوگ زنده، حذف مدل‌های غیرچتی، انتخاب/اولویت مدل، تطبیق per-key و خطاب طبیعی افزوده/به‌روز شد. CI این شاخه هنوز اجرا نشده است؛ نتیجه‌ای اعلام نمی‌شود.
+- **Deploy:** NOT DEPLOYED. علت واقعی اختلال فعلی در محیط زنده هنوز اثبات نشده؛ پس از Deploy، گزارش مالک باید کدهای خطای واقعی را مشخص کند. دسترسی مستقیم به دیتابیس Production یا Runtime Logs Altare در این مرحله نداریم.
+- **Next:** Open PR, wait for Node.js 24/PostgreSQL 17 CI, fix any failures, then merge and verify Altare deployment and Telegram owner flow.
+- **Local sync:** پس از Merge و تنها با Working Tree تمیز: `git pull --rebase origin main`.
+
+
+## 2026-12-26T20:59:02.955Z (2026-12-26T22:59:02+02:00 Europe/Helsinki) — ChatGPT — نتیجه CI برای PR #6
+
+- **Status:** CI PASS on commit `59c48fb2ed671edbe094dba023de31bfce586363`; PR #6 open pending merge.
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/6
+- **Workflow:** GitHub Actions run `52007683002`; Node.js 24 and PostgreSQL 17 service container; `npm run check` completed successfully.
+- **Tests:** **42/42 PASS, 0 FAIL, 0 SKIPPED**. Includes live model catalog parsing/filtering, per-key catalog compatibility, model precedence and natural Alfredo invocation tests. PostgreSQL integration tests also passed.
+- **Warnings:** Existing Node `punycode` deprecation, PostgreSQL local trust warning, and GitHub workflow action Node 20 metadata warning did not fail CI.
+- **PR #5 correction:** PR #5 is merged on main at `7a4917e6c0ddd99da742c27b08b3ddfc90727d16`; the earlier entry saying PR #5 remained open was a point-in-time status and is now superseded.
+- **Deploy:** PR #6 not merged at this log entry; no production deployment for the dynamic catalog/diagnostic change.
+- **Next:** Merge PR #6 after confirming the green check, then verify Altare deploy and test owner flow with a real system key.
+- **Local sync:** After merge and only with a clean working tree: `git pull --rebase origin main`.

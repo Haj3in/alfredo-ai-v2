@@ -87,3 +87,12 @@ test('a bad Gemini key answered with HTTP 400 is treated as invalid and never ec
   globalThis.fetch = async () => new Response('API key not valid: secret-key-123', { status: 400 });
   await assert.rejects(requestGemini({ apiKey: 'secret-key-123', messages: [] }), (error) => error.status === 401 && !error.message.includes('secret-key-123'));
 });
+
+test('Alfredo natural call detection accepts common vocatives without triggering incidental mentions', () => {
+  assert.equal(isAddressingAlfredo({ text: 'Hey Alfredo, can you check this?' }), true);
+  assert.equal(isAddressingAlfredo({ text: 'راستی آلفردو، یه نگاه به این بنداز' }), true);
+  assert.equal(isAddressingAlfredo({ text: 'نظرت چیه الفردو؟' }), true);
+  assert.equal(isAddressingAlfredo({ text: 'الفردو جان، این کد رو بررسی کن' }), true);
+  assert.equal(isAddressingAlfredo({ text: 'من دیروز الفردو رو دیدم.' }), false);
+  assert.equal(isAddressingAlfredo({ text: 'Alfredo sauce is nice.' }), false);
+});

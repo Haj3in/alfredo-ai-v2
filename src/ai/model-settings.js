@@ -1,14 +1,22 @@
 import { env } from '../config/env.js';
 import { pool } from '../database/pool.js';
 import { isPlatformOwner } from '../auth/roles.js';
-import { isSupportedGeminiChatModel } from './models.js';
+import { normalizeGeminiModelId } from './models.js';
+
+export async function getPlatformAiSettings(db = pool) {
+  const result = await db.query("SELECT value FROM global_settings WHERE key='ai'");
+  const value = result.rows[0]?.value;
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
 
 export async function getPlatformGeminiModel(db = pool) {
-  const result = await db.query(
-    "SELECT value->>'default_gemini_model' AS model FROM global_settings WHERE key='ai'"
-  );
-  const configured = result.rows[0]?.model;
-  return isSupportedGeminiChatModel(configured) ? configured : env.defaultGeminiModel;
+  const settings = await getPlatformAiSettings(db);
+  return normalizeGeminiModelId(settings.default_gemini_model) || env.defaultGeminiModel;
+}
+
+export async function getPlatformGeminiModelCatalog(db = pool) {
+  const settings = await getPlatformAiSettings(db);
+  return settings.model_catalog || null;
 }
 
 export async function setPlatformGeminiModel({ actorId, model }, db = pool) {
@@ -17,9 +25,12 @@ export async function setPlatformGeminiModel({ actorId, model }, db = pool) {
     error.code = 'FORBIDDEN';
     throw error;
   }
-  const selected = String(model || '').trim();
-  if (!isSupportedGeminiChatModel(selected)) {
-    throw new Error('مدل انتخاب‌شده در فهرست مدل‌های متنی پشتیبانی‌شده Alfredo نیست.');
+  const selected = normalizeGeminiModelId(model);
+  if (!selected) throw new Error('شناسه مدل معتبر نیست.');
+
+  const catalog = await getPlatformGeminiModelCatalog(db);
+  if (!catalog?.models?.some((entry) => entry.id === selected)) {
+    throw new Error('این مدل در فهرست تازه‌شده کلیدهای سیستمی پیدا نشد. اول فهرست مدل‌ها را بروزرسانی کن.');
   }
 
   await db.query(
