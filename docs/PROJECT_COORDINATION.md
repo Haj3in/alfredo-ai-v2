@@ -827,3 +827,42 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deployment:** Merge to main may trigger Altare Auto Deploy. `https://alfredo-ai.go.altare.global/health` could not be verified using the available request client. Do not claim production health or Telegram live state until owner confirms deployment and actual Telegram refresh/test.
 - **Next:** After Altare deploy, Telegram `/owner` → «مدل هوش مصنوعی» → «بروزرسانی فهرست کامل». Confirm total count / chat count, select a text model (real test before save), then check normal private reply and group invocation. Keep other model families visible but locked for text chat.
 - **Local sync:** User should only run `git pull --rebase origin main` after confirming the local working tree is clean.
+
+## 2026-12-26T21:34:22.893Z (2026-12-26T23:34:22 EET Europe/Helsinki) — ChatGPT — بازگردانی تجربهٔ انتخاب ارائه‌دهنده و فهرست مدل‌ها از بی‌معرفتی
+
+- **Status:** WORK IN PROGRESS on branch `fix/restore-provider-model-picker`; no production change yet.
+- **Reason / product decision:** The owner explicitly superseded the earlier Gemini-only model-selection decision. The current live owner screen is not useful when Gemini catalog discovery fails and does not match the simple provider → paginated model list → select-one flow in the earlier `Haj3in/bi-marefati-worker` project.
+- **Source reference:** `bi-marefati-stage35.mjs` in the old repository. The reference picker used an OpenRouter text/free model catalog, a small ManageIt list, a Gemini model catalog, one selectable model per row, an active checkmark, 8-item pagination, refresh and back navigation.
+- **Planned implementation:** Restore the simple owner-only provider/model picker in Alfredo; keep the already-tested native Gemini API, add OpenRouter and ManageIt adapters with optional platform secrets, test a chosen model before saving, and preserve existing scoped Gemini credentials as scoped overrides. Do not copy Cloudflare KV/Worker-specific storage or group ownership mechanics into PostgreSQL Alfredo.
+- **Branch base:** current `main` at deployment head `f8d36236cf309a5e2e26fc4d1445110c65a00d75`.
+- **Next:** Implement provider catalog, provider-aware settings/orchestration, concise picker UI, Altare environment documentation and tests; run `npm run check` / CI before opening and merging a PR.
+- **Deploy:** NOT DEPLOYED. Altare's currently confirmed live version remains `f8d3623` until a reviewed code change is merged and a new successful deployment is confirmed.
+- **Local sync:** No local-tree status is known. Do not ask the user to pull until local changes are checked.
+
+
+## 2026-12-26T21:38:30.240Z (2026-12-26T23:38:30 EET Europe/Helsinki) — ChatGPT — پیاده‌سازی انتخاب‌گر سادهٔ مدل و بازگردانی چند ارائه‌دهنده
+
+- **Status:** IMPLEMENTED ON BRANCH; awaiting CI / PR review.
+- **Branch:** `fix/restore-provider-model-picker`; based on deployed main head `f8d36236cf309a5e2e26fc4d1445110c65a00d75`.
+- **Source behavior restored:** The legacy `Haj3in/bi-marefati-worker` picker presented provider choices first, then one model per row, active checkmark, 8-model pages, previous/next, refresh and back navigation. The old OpenRouter list used the public models endpoint, retained free text-chat models and the `openrouter/free` router; ManageIt used its 7-item curated list; Gemini had its own live catalog.
+- **Alfredo owner UI:** Replaced the verbose Gemini diagnostic/catalog screen with a concise platform-owner provider picker and paginated model list. Provider choices: OpenRouter, ManageIt and Google Gemini. Only the current provider/model receives a checkmark. The model list is one button per row, 8 per page, with refresh and provider-back navigation.
+- **Runtime:** Added OpenRouter and ManageIt chat-completion adapters, optional `OPENROUTER_API_KEY` / `MANAGEIT_API_KEY` environment secrets, platform-wide provider/model settings in existing `global_settings.ai`, and provider-aware orchestration. Existing private/group Gemini credentials remain scoped overrides; selected hosted provider is attempted before platform Gemini fallback. Gemini continues using the native Models List and native `generateContent` implementation from PR #7.
+- **Selection safety:** A selected model is tested with a short real request before platform settings are updated. OpenRouter model listing is public (no key required to display); actual use requires `OPENROUTER_API_KEY`. ManageIt list is the previous 7-model catalog; actual use requires `MANAGEIT_API_KEY`. Gemini selection still requires a selectable native model and active system Gemini key.
+- **Storage / migrations:** Provider choice and model IDs are stored in the existing PostgreSQL `global_settings.ai` JSON setting. No schema migration was added. OpenRouter catalog cache is also stored there, not Cloudflare KV.
+- **Files:** `src/ai/model-definitions.js`, `src/ai/model-picker.js`, `src/ai/providers/openrouter.js`, `src/ai/model-settings.js`, `src/ai/orchestrator.js`, `src/config/env.js`, `src/bot/keyboards.js`, `src/bot/handlers.js`, `.env.example`, `docs/ALTARE_APP_HOSTING_FA.md`, `tests/model-picker.test.js`, this log.
+- **Tests:** Added coverage for free text-chat OpenRouter filtering, the legacy ManageIt list, provider buttons, one-row model list pagination/checkmark, and OpenRouter/ManageIt request routing. CI has not yet run; no pass claim is made yet.
+- **Deploy:** NOT DEPLOYED. User confirmed the currently live Altare commit is still `f8d3623`. This branch must pass CI, merge to main, then be deployed by Altare before Telegram verification.
+- **Next:** Open PR, run Node.js 24/PostgreSQL 17 CI, fix failures, merge only when green, then check Altare Live SHA and test provider → model selection in Telegram. User must add optional hosted-provider secrets in Altare before selecting OpenRouter or ManageIt as the runtime provider.
+- **Local sync:** User's local working tree is unknown; do not advise pulling until it is checked for local modifications.
+
+
+## 2026-12-26T21:42:53.687Z (2026-12-26T23:42:53 EET Europe/Helsinki) — ChatGPT — CI سبز و بازبینی نهایی PR #8
+
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/8
+- **Previously tested head:** `d909a9cc2f74d6df61c3ffbb46c22608de7266f3`; GitHub Actions run `52012762772` completed successfully on Node.js 24 / PostgreSQL 17: **50/50 PASS, 0 FAIL, 0 SKIPPED**.
+- **Additional cleanup:** Removed the obsolete `DEFAULT_AI_PROVIDER` row from Altare guide; provider is stored in the existing PostgreSQL `global_settings.ai` setting. Preserved optional hosted-provider secrets documentation.
+- **Latest branch commit after docs cleanup:** the docs-only follow-up will be checked by CI before merge.
+- **Review:** PR reports mergeable; latest code was reviewed for provider selection, Telegram callbacks, model ID validation, hosted route, Gemini native route and user/group Gemini key isolation.
+- **Deploy:** NOT MERGED / NOT DEPLOYED at this log entry. Current Altare production stays on `f8d3623` until PR #8 is merged and Altare confirms a successful new deploy.
+- **Next:** Confirm CI for the docs-cleaned PR head; merge only if green; then confirm Altare Live SHA and Telegram model picker. Add `OPENROUTER_API_KEY` and/or `MANAGEIT_API_KEY` via Altare Secrets before using those providers.
+- **Local sync:** User's local working tree is unknown; do not advise a pull until it is checked.

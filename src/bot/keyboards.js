@@ -58,34 +58,38 @@ export function ownerKeyboard() {
   ] };
 }
 
-export function ownerGeminiModelsKeyboard(models = [], selectedModel = '', page = 0) {
+export function ownerAiProvidersKeyboard(selectedProvider = 'gemini') {
+  const providers = [
+    ['openrouter', 'OpenRouter'],
+    ['manageit', 'ManageIt'],
+    ['gemini', 'Google Gemini']
+  ];
+  return {
+    inline_keyboard: [
+      ...providers.map(([id, label]) => [{
+        text: `${selectedProvider === id ? '✅ ' : ''}${label}`,
+        callback_data: `owner:models:provider:${id}`
+      }]),
+      [{ text: '⬅️ برگشت به پنل مالک', callback_data: 'owner:menu' }]
+    ]
+  };
+}
+
+export function ownerAiModelsKeyboard(provider, models = [], selectedModel = '', page = 0) {
   const pageSize = 8;
-  const start = Math.max(0, Number(page) || 0);
+  const safePage = Math.max(0, Number(page) || 0);
+  const start = safePage * pageSize;
   const pageModels = models.slice(start, start + pageSize);
-  const rows = [];
-  const selectableButtons = [];
+  const rows = pageModels.map((model, offset) => [{
+    text: `${selectedModel === model.id ? '✅ ' : ''}${String(model.name || model.id).slice(0, 40)} · ${String(model.creator || '').slice(0, 14)}`.slice(0, 64),
+    callback_data: `owner:models:pick:${provider}:${start + offset}`
+  }]);
 
-  pageModels.forEach((model, index) => {
-    if (model.selectable !== true) return;
-    selectableButtons.push({
-      text: `${selectedModel === model.id ? '✅ ' : ''}${String(model.displayName || model.label || model.id).slice(0, 34)}`,
-      callback_data: `owner:model:pick:${start + index}`
-    });
-  });
-
-  for (let index = 0; index < selectableButtons.length; index += 2) {
-    rows.push(selectableButtons.slice(index, index + 2));
-  }
-  if (models.length > pageSize) {
-    const nav = [];
-    if (start > 0) nav.push({ text: '⬅️ قبلی', callback_data: `owner:models:page:${Math.max(0, start - pageSize)}` });
-    if (start + pageSize < models.length) nav.push({ text: 'بعدی ➡️', callback_data: `owner:models:page:${start + pageSize}` });
-    if (nav.length) rows.push(nav);
-  }
-  rows.push([
-    { text: '🔄 بروزرسانی فهرست کامل', callback_data: 'owner:models:refresh' },
-    { text: '🧪 تست مدل فعال', callback_data: 'owner:model:test' }
-  ]);
-  rows.push([{ text: '⬅️ برگشت به پنل مالک', callback_data: 'owner:menu' }]);
+  const nav = [];
+  if (safePage > 0) nav.push({ text: '⬅️ قبلی', callback_data: `owner:models:page:${provider}:${safePage - 1}` });
+  if (start + pageSize < models.length) nav.push({ text: 'بعدی ➡️', callback_data: `owner:models:page:${provider}:${safePage + 1}` });
+  if (nav.length) rows.push(nav);
+  rows.push([{ text: '🔄 بروزرسانی فهرست', callback_data: `owner:models:refresh:${provider}` }]);
+  rows.push([{ text: '⬅️ انتخاب سرویس دیگر', callback_data: 'owner:models' }]);
   return { inline_keyboard: rows };
 }
