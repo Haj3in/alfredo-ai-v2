@@ -275,9 +275,10 @@ async function ownerCommand(ctx, text) {
     if (!rows.length) return ctx.reply('کانالی با این شناسه پیدا نشد.');
     const blocks = rows.map((r) => {
       const members = r.members.map((m) => `• ${esc(m.joined_first_name || m.joined_username || 'کاربر')} ${m.joined_username ? '@' + esc(m.joined_username) : ''} — <code>${esc(m.joined_user_id)}</code>`).join('\n');
-      return `<b>${esc(r.title)}</b> <code>#${r.id}</code>\nکلیک لینک: <b>${r.clicks}</b>\nعضو جذب‌شده: <b>${r.members}</b>\n\n<b>اعضا</b>\n${members || 'هنوز عضوی از لینک‌های Alfredo ثبت نشده.'}`;
+      const detail = id ? `\n\n<b>اعضای جذب‌شده</b>\n${members || 'هنوز عضوی از لینک‌های Alfredo ثبت نشده.'}` : '';
+      return `<b>${esc(r.title)}</b> <code>#${r.id}</code>\nکلیک لینک: <b>${r.clicks}</b>\nعضو جذب‌شده: <b>${r.members}</b>${detail}`;
     });
-    return ctx.reply(blocks.join('\n\n──────────\n\n').slice(0, 3900), HTML);
+    return ctx.reply(blocks.join('\n\n──────────\n\n'), HTML);
   }
   if (command === '/setchannel') {
     const [channelId, channelUrl, mode = 'on'] = parts;
