@@ -274,7 +274,7 @@ async function ownerCommand(ctx, text) {
     const rows = await getChannelStats(id);
     if (!rows.length) return ctx.reply('کانالی با این شناسه پیدا نشد.');
     const blocks = rows.map((r) => {
-      const members = r.members.map((m) => `• ${esc(m.joined_first_name || m.joined_username || 'کاربر')} ${m.joined_username ? '@' + esc(m.joined_username) : ''} — <code>${esc(m.joined_user_id)}</code>`).join('\n');
+      const members = r.memberList.map((m) => `• ${esc(m.joined_first_name || m.joined_username || 'کاربر')} ${m.joined_username ? '@' + esc(m.joined_username) : ''} — <code>${esc(m.joined_user_id)}</code>`).join('\n');
       const detail = id ? `\n\n<b>اعضای جذب‌شده</b>\n${members || 'هنوز عضوی از لینک‌های Alfredo ثبت نشده.'}` : '';
       return `<b>${esc(r.title)}</b> <code>#${r.id}</code>\nکلیک لینک: <b>${r.clicks}</b>\nعضو جذب‌شده: <b>${r.members}</b>${detail}`;
     });
