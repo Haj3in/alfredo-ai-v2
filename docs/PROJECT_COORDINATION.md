@@ -854,3 +854,15 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED. User confirmed the currently live Altare commit is still `f8d3623`. This branch must pass CI, merge to main, then be deployed by Altare before Telegram verification.
 - **Next:** Open PR, run Node.js 24/PostgreSQL 17 CI, fix failures, merge only when green, then check Altare Live SHA and test provider → model selection in Telegram. User must add optional hosted-provider secrets in Altare before selecting OpenRouter or ManageIt as the runtime provider.
 - **Local sync:** User's local working tree is unknown; do not advise pulling until it is checked for local modifications.
+
+
+## 2026-12-26T21:42:53.687Z (2026-12-26T23:42:53 EET Europe/Helsinki) — ChatGPT — CI سبز و بازبینی نهایی PR #8
+
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/8
+- **Previously tested head:** `d909a9cc2f74d6df61c3ffbb46c22608de7266f3`; GitHub Actions run `52012762772` completed successfully on Node.js 24 / PostgreSQL 17: **50/50 PASS, 0 FAIL, 0 SKIPPED**.
+- **Additional cleanup:** Removed the obsolete `DEFAULT_AI_PROVIDER` row from Altare guide; provider is stored in the existing PostgreSQL `global_settings.ai` setting. Preserved optional hosted-provider secrets documentation.
+- **Latest branch commit after docs cleanup:** the docs-only follow-up will be checked by CI before merge.
+- **Review:** PR reports mergeable; latest code was reviewed for provider selection, Telegram callbacks, model ID validation, hosted route, Gemini native route and user/group Gemini key isolation.
+- **Deploy:** NOT MERGED / NOT DEPLOYED at this log entry. Current Altare production stays on `f8d3623` until PR #8 is merged and Altare confirms a successful new deploy.
+- **Next:** Confirm CI for the docs-cleaned PR head; merge only if green; then confirm Altare Live SHA and Telegram model picker. Add `OPENROUTER_API_KEY` and/or `MANAGEIT_API_KEY` via Altare Secrets before using those providers.
+- **Local sync:** User's local working tree is unknown; do not advise a pull until it is checked.
