@@ -717,3 +717,17 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED for this follow-up correction. PR #3 merge may already have triggered an Altare deploy; do not assume the verifier correction is live.
 - **Next:** Open PR #4, wait for Node 24/PostgreSQL 17 CI to pass, then merge and confirm Altare deployment. Do not send API keys in chat.
 - **Local sync:** User should sync main only after follow-up PR merge and only with a clean working tree.
+
+
+## 2026-12-26T20:44:01.207Z (2026-12-26T22:44:01+02:00 Europe/Helsinki) — ChatGPT — افزودن منوی ساده مدیریت مدل‌های Gemini
+
+- **Status:** IMPLEMENTED ON BRANCH; awaiting CI and review.
+- **Branch:** `feat/gemini-model-manager`; based on merged PR #4 commit `04f7da4ceefc597cd9eae27fb58b8893226a4c49`.
+- **PR #4 correction:** PR #4 has now been merged after its Node 24/PostgreSQL 17 CI run completed successfully. Its Gemini key-verification endpoint fix is included in this branch.
+- **Change:** افزودن یک دکمه «مدل هوش مصنوعی» به پنل مالک و یک صفحه ساده با چهار انتخاب مجاز: Flash-Lite، Helium، Neon و Carbon. انتخاب مدل در جدول `global_settings` به‌صورت پایدار ذخیره می‌شود و در درخواست‌های بعدی به‌عنوان پیش‌فرض کل پلتفرم استفاده می‌شود. مدل سفارشی تعریف‌شده روی کلید یا درخواست همچنان اولویت خود را حفظ می‌کند.
+- **Cost/access guardrails:** رابط فارسی تفاوت مدل اقتصادی، مدل عمومی و گزینه‌های پولی را روشن می‌کند. Neon و Carbon به پلن پولی Gemini API نیاز دارند. مدل‌های صوتی/تصویری و شناسه‌های منسوخ در فهرست انتخاب قرار نگرفته‌اند. دسترسی مدل همچنان به کلید و پروژه Google وابسته است.
+- **Files:** `src/ai/models.js`, `src/ai/model-settings.js`, `src/ai/orchestrator.js`, `src/bot/keyboards.js`, `src/bot/handlers.js`, `tests/models.test.js`, this log.
+- **Tests:** تست واحد برای فهرست allow-list و ترتیب اولویت انتخاب مدل اضافه شد. CI این شاخه هنوز اجرا نشده است؛ نتیجه‌ای اعلام نمی‌شود.
+- **Database:** بدون Migration جدید؛ از جدول و کلید تنظیمات `global_settings.ai` موجود استفاده می‌شود.
+- **Deploy:** NOT DEPLOYED. Merge به main باعث Auto Deploy در Altare می‌شود؛ پیش از تأیید `/health` و تست انتخاب مدل، زنده بودن قابلیت ادعا نمی‌شود.
+- **Local sync:** پس از Merge و تنها با Working Tree تمیز: `git pull --rebase origin main`.
