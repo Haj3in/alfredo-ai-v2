@@ -12,7 +12,7 @@ import { FLAGS, isFeatureEnabled, setFeatureFlag } from '../features/flags.js';
 import { setQuotaExemption, listQuotaExemptions } from '../quotas/exemptions.js';
 import { getUsage } from '../quotas/manager.js';
 import { enqueueJob } from '../queue/repository.js';
-import { userPassesChannelGate } from './channel-gate.js';
+import { userPassesChannelGate, addRequiredChannel, removeRequiredChannel, listRequiredChannels, getChannelStats, recordChannelMemberUpdate, setRequiredChannelEnabled } from './channel-gate.js';
 import { startKeyboard, toneKeyboard, ownerKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard } from './keyboards.js';
 import { esc, HTML } from './html.js';
 import * as T from './texts.js';
@@ -45,9 +45,10 @@ async function sendStart(ctx, botUsername) {
     await pool.query('UPDATE users SET onboarding_complete=true WHERE telegram_id=$1', [userId]);
   }
   const channelUrl = gate.required ? (gate.gate?.channel_url || null) : null;
+  const channelUrls = gate.channels?.map((channel) => ({ url: channel.url, title: channel.title })) || (channelUrl ? [{ url: channelUrl, title: 'کانال اجباری' }] : []);
   await ctx.reply(
     T.startText({ name: ctx.from.first_name, needsChannel: gate.required && !gate.joined }),
-    { ...HTML, reply_markup: startKeyboard(botUsername, { channelUrl, joined: gate.joined }) }
+    { ...HTML, reply_markup: startKeyboard(botUsername, { channelUrls, joined: gate.joined }) }
   );
 }
 
@@ -55,9 +56,8 @@ async function gatePrivate(ctx) {
   if (!privateChat(ctx) || isPlatformOwner(ctx.from.id, env.ownerId)) return true;
   const gate = await userPassesChannelGate(ctx.api, ctx.from.id);
   if (!gate.required || gate.joined) return true;
-  const url = gate.gate?.channel_url;
-  const rows = [];
-  if (url) rows.push([{ text: '📢 عضویت در کانال', url }]);
+  const channels = gate.channels || (gate.gate?.channel_url ? [{ url: gate.gate.channel_url, title: 'کانال اجباری' }] : []);
+  const rows = channels.map((channel) => [{ text: `📢 عضویت در ${String(channel.title || 'کانال').slice(0, 35)}`, url: channel.url }]);
   rows.push([{ text: '🔄 بررسی دوباره عضویت', callback_data: 'gate:verify' }]);
   await ctx.reply(
     gate.unavailable
@@ -240,6 +240,46 @@ async function ownerCommand(ctx, text) {
     const result = await startBroadcast(ctx.from.id, body, 'all_groups');
     return ctx.reply(`📣 پیام همگانی گروه‌ها در صف قرار گرفت. گروه‌ها: ${result.recipients}`);
   }
+  if (command === '/channels') {
+    const rows = await listRequiredChannels();
+    const lines = rows.map((r) => `<code>#${esc(r.id)}</code> <b>${esc(r.title)}</b> · ${r.enabled ? 'فعال' : 'خاموش'}\nکلیک: <b>${r.clicks}</b> · عضو جذب‌شده: <b>${r.members}</b>`);
+    return ctx.reply(`<b>🔒 کانال‌های قفل</b>\n\n${lines.join('\n\n') || 'هنوز کانالی ثبت نشده.'}\n\n<code>/channeladd @channel https://t.me/channel</code>\n<code>/channelremove ID</code>\n<code>/channelstats [ID]</code>`, HTML);
+  }
+  if (command === '/channeladd') {
+    const [target, channelUrl] = parts;
+    if (!target || !channelUrl) return ctx.reply('فرمت: <code>/channeladd @channel https://t.me/channel</code>', HTML);
+    let parsed;
+    try { parsed = new URL(channelUrl); } catch { return ctx.reply('لینک کانال معتبر نیست.'); }
+    if (parsed.protocol !== 'https:' || !['t.me', 'telegram.me'].includes(parsed.hostname.toLowerCase())) return ctx.reply('لینک باید HTTPS و از دامنه t.me باشد.');
+    let chat;
+    try { chat = await ctx.api.getChat(target); } catch { return ctx.reply('کانال پیدا نشد؛ شناسه یا دسترسی Alfredo را بررسی کن.'); }
+    if (chat.type !== 'channel') return ctx.reply('شناسه واردشده متعلق به کانال تلگرام نیست.');
+    const me = await ctx.api.getMe();
+    const botMember = await ctx.api.getChatMember(chat.id, me.id).catch(() => null);
+    if (!botMember || !['creator', 'administrator'].includes(botMember.status) || botMember.can_invite_users === false) {
+      return ctx.reply('Alfredo باید در کانال ادمین باشد و اجازه ساخت لینک دعوت داشته باشد.');
+    }
+    const row = await addRequiredChannel({ chatId: chat.id, title: chat.title || target, channelUrl });
+    return ctx.reply(`✅ <b>${esc(row.title)}</b> به فهرست قفل‌ها اضافه شد.\nشناسه: <code>#${row.id}</code>\nبرای آمار: <code>/channelstats ${row.id}</code>`, HTML);
+  }
+  if (command === '/channelremove') {
+    const id = Number(parts[0]);
+    if (!Number.isSafeInteger(id) || id < 1) return ctx.reply('فرمت: <code>/channelremove ID</code>', HTML);
+    const removed = await removeRequiredChannel(id);
+    return ctx.reply(removed ? 'کانال از فهرست قفل حذف شد.' : 'کانالی با این شناسه پیدا نشد.');
+  }
+  if (command === '/channelstats') {
+    const id = parts[0] ? Number(parts[0]) : null;
+    if (id !== null && (!Number.isSafeInteger(id) || id < 1)) return ctx.reply('شناسه کانال معتبر نیست.');
+    const rows = await getChannelStats(id);
+    if (!rows.length) return ctx.reply('کانالی با این شناسه پیدا نشد.');
+    const blocks = rows.map((r) => {
+      const members = r.memberList.map((m) => `• ${esc(m.joined_first_name || m.joined_username || 'کاربر')} ${m.joined_username ? '@' + esc(m.joined_username) : ''} — <code>${esc(m.joined_user_id)}</code>`).join('\n');
+      const detail = id ? `\n\n<b>اعضای جذب‌شده</b>\n${members || 'هنوز عضوی از لینک‌های Alfredo ثبت نشده.'}` : '';
+      return `<b>${esc(r.title)}</b> <code>#${r.id}</code>\nکلیک لینک: <b>${r.clicks}</b>\nعضو جذب‌شده: <b>${r.members}</b>${detail}`;
+    });
+    return ctx.reply(blocks.join('\n\n──────────\n\n'), HTML);
+  }
   if (command === '/setchannel') {
     const [channelId, channelUrl, mode = 'on'] = parts;
     if (!channelId || !channelUrl || !['on', 'off'].includes(mode)) return ctx.reply('فرمت: /setchannel @channel https://t.me/channel on|off');
@@ -247,13 +287,21 @@ async function ownerCommand(ctx, text) {
     let parsedChannelUrl;
     try { parsedChannelUrl = new URL(channelUrl); } catch { return ctx.reply('لینک کانال معتبر نیست.'); }
     if (parsedChannelUrl.protocol !== 'https:' || !['t.me', 'telegram.me'].includes(parsedChannelUrl.hostname.toLowerCase())) return ctx.reply('لینک کانال باید از دامنه t.me باشد.');
+    const chat = await ctx.api.getChat(channelId).catch(() => null);
+    if (!chat || chat.type !== 'channel') return ctx.reply('کانال پیدا نشد یا شناسه متعلق به کانال نیست.');
     if (mode === 'on') {
       const me = await ctx.api.getMe();
-      const botMember = await ctx.api.getChatMember(channelId, me.id).catch(() => null);
-      if (!botMember || !['creator', 'administrator'].includes(botMember.status)) return ctx.reply('قبل از فعال‌سازی قفل، Alfredo را در کانال اجباری ادمین کن تا بتواند عضویت کاربران را بررسی کند.');
+      const botMember = await ctx.api.getChatMember(chat.id, me.id).catch(() => null);
+      if (!botMember || !['creator', 'administrator'].includes(botMember.status) || botMember.can_invite_users === false) {
+        return ctx.reply('Alfredo باید در کانال ادمین باشد و اجازه ساخت لینک دعوت داشته باشد.');
+      }
+      const row = await addRequiredChannel({ chatId: chat.id, title: chat.title || channelId, channelUrl });
+      await setChannelGate({ enabled: true, channelId: String(chat.id), channelUrl });
+      return ctx.reply(`قفل کانال «${esc(row.title)}» فعال شد. شناسه: <code>#${row.id}</code>`, HTML);
     }
-    const value = await setChannelGate({ enabled: mode === 'on', channelId, channelUrl });
-    return ctx.reply(`قفل کانال ${value.enabled ? 'فعال' : 'غیرفعال'} شد.`);
+    const changed = await setRequiredChannelEnabled(chat.id, false, channelId);
+    await setChannelGate({ enabled: false, channelId: String(chat.id), channelUrl });
+    return ctx.reply(changed ? 'قفل این کانال غیرفعال شد.' : 'این کانال در فهرست چندکاناله نبود؛ تنظیم قدیمی غیرفعال شد.');
   }
   if (command === '/geminikey') {
     const [action, ...args] = parts;
@@ -508,6 +556,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
   bot.command('broadcastgroups', (ctx) => ownerCommand(ctx, `/broadcastgroups ${ctx.match || ''}`));
   bot.command('broadcastcancel', (ctx) => ownerCommand(ctx, `/broadcastcancel ${ctx.match || ''}`));
   bot.command('setchannel', (ctx) => ownerCommand(ctx, `/setchannel ${ctx.match || ''}`));
+  for (const name of ['channels', 'channeladd', 'channelremove', 'channelstats']) bot.command(name, (ctx) => ownerCommand(ctx, `/${name} ${ctx.match || ''}`));
   bot.command('quota', (ctx) => ownerCommand(ctx, `/quota ${ctx.match || ''}`));
   for (const name of ['unlimited', 'sharedpool', 'sharedlimit', 'subscriptions']) {
     bot.command(name, (ctx) => ownerCommand(ctx, `/${name} ${ctx.match || ''}`));
@@ -610,6 +659,11 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     }
     if (action === 'shared') return show(await sharedPoolText(ctx.from.id));
     if (action === 'subscriptions') return show(await subscriptionStatusText());
+    if (action === 'channel') {
+      const rows = await listRequiredChannels();
+      const lines = rows.map((r) => `<code>#${esc(r.id)}</code> ${esc(r.title)} · کلیک ${esc(r.clicks)} · عضو ${esc(r.members)}`);
+      return show(`<b>🔒 مدیریت کانال‌های قفل</b>\n\n${lines.join('\n') || 'فهرست خالی است.'}\n\n<code>/channels</code> · فهرست\n<code>/channeladd @channel https://t.me/channel</code> · افزودن\n<code>/channelremove ID</code> · حذف\n<code>/channelstats [ID]</code> · آمار`);
+    }
     if (Object.hasOwn(T.OWNER_GUIDES, action)) return show(T.OWNER_GUIDES[action]);
     if (action === 'usage') {
       const result = await pool.query(
@@ -623,6 +677,10 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       return show(`<b>📈 مصرف امروز AI</b>\n\n${lines.length ? lines.map(esc).join('\n') : 'امروز مصرفی ثبت نشده.'}`);
     }
     await ctx.answerCallbackQuery();
+  });
+
+  bot.on('chat_member', async (ctx) => {
+    await recordChannelMemberUpdate(ctx.update).catch((error) => console.error('[channels] join attribution failed', error.message));
   });
 
   bot.on('message:text', async (ctx) => {

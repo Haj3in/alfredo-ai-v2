@@ -7,6 +7,7 @@ import { registerHandlers } from './bot/handlers.js';
 import { PUBLIC_COMMANDS, GROUP_COMMANDS, OWNER_COMMANDS } from './bot/commands.js';
 import { startQueueWorker } from './queue/worker.js';
 import { releaseStaleQuotaReservations } from './quotas/manager.js';
+import { resolveTrackedJoin } from './bot/channel-gate.js';
 
 validateEnvironment();
 await migrate();
@@ -55,6 +56,17 @@ app.get('/r/:campaignId', async (request, reply) => {
   return reply.redirect(302, result.rows[0].target_url);
 });
 
+app.get('/join/:token', async (request, reply) => {
+  try {
+    const target = await resolveTrackedJoin(bot, request.params.token);
+    if (!target) return reply.code(404).send('This invite link is no longer available.');
+    return reply.redirect(302, target);
+  } catch (error) {
+    request.log.error({ err: error }, 'tracked channel invite could not be created');
+    return reply.code(503).send('Invite link temporarily unavailable. Please try again.');
+  }
+});
+
 app.post('/telegram', async (request, reply) => {
   const secret = request.headers['x-telegram-bot-api-secret-token'];
   if (secret !== env.webhookSecret) return reply.code(401).send({ ok: false });
@@ -99,7 +111,7 @@ if (mode === 'polling') {
   const webhookUrl = `${env.publicBaseUrl.replace(/\/$/, '')}/telegram`;
   await bot.api.setWebhook(webhookUrl, {
     secret_token: env.webhookSecret,
-    allowed_updates: ['message', 'callback_query'],
+    allowed_updates: ['message', 'callback_query', 'chat_member'],
     drop_pending_updates: false,
     max_connections: 40
   });

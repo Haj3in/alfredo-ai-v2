@@ -14,7 +14,7 @@ const KEY = (name) => `AIzaTest_${name}_0123456789abcdef`;
 test('PostgreSQL integration', { skip }, async (t) => {
   assert.match(new URL(url).pathname, /test/, 'refusing to wipe a database whose name lacks "test"');
   Object.assign(process.env, {
-    DATABASE_URL: url, BOT_OWNER_ID: OWNER, OPENROUTER_API_KEY: 'must-not-be-used', PGSSLMODE: '',
+    DATABASE_URL: url, BOT_OWNER_ID: OWNER, OPENROUTER_API_KEY: 'must-not-be-used', PGSSLMODE: '', PUBLIC_BASE_URL: 'https://alfredo-test.example',
     CREDENTIALS_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64')
   });
   const { pool } = await import('../src/database/pool.js');
@@ -31,6 +31,7 @@ test('PostgreSQL integration', { skip }, async (t) => {
   const { ensureUser, deleteUserData } = await import('../src/database/repository.js');
   const { registerHandlers } = await import('../src/bot/handlers.js');
   const { Bot } = await import('grammy');
+  const channelGate = await import('../src/bot/channel-gate.js');
   t.after(() => pool.end());
 
   const q = async (sql, params) => (await pool.query(sql, params)).rows;
@@ -46,14 +47,56 @@ test('PostgreSQL integration', { skip }, async (t) => {
     await pool.query("INSERT INTO schema_migrations(name) VALUES('001_initial_schema.sql')");
     const secret = encryptSecret('sk-or-legacy-secret', env.encryptionKey);
     await pool.query("INSERT INTO api_credentials(owner_type,owner_id,provider,encrypted_secret) VALUES('user','555555','openrouter',$1)", [secret]);
+    await pool.query(
+      "UPDATE global_settings SET value=$1::jsonb WHERE key='channel_gate'",
+      [JSON.stringify({ enabled: true, channel_id: '@legacy_channel', channel_url: 'https://t.me/legacy_channel' })]
+    );
     await migrate();
     await migrate();
     const [row] = await q("SELECT status,disabled_reason,encrypted_secret,is_shared FROM api_credentials WHERE provider='openrouter'");
     assert.deepEqual(row, { status: 'disabled', disabled_reason: 'openrouter_retired', encrypted_secret: secret, is_shared: false });
-    assert.equal((await q('SELECT count(*)::int AS n FROM schema_migrations'))[0].n, 2);
+    assert.equal((await q('SELECT count(*)::int AS n FROM schema_migrations'))[0].n, 3);
+    assert.equal((await q("SELECT count(*)::int AS n FROM required_channels WHERE chat_id='@legacy_channel'"))[0].n, 1);
+    await pool.query("DELETE FROM required_channels WHERE chat_id='@legacy_channel'");
+    await pool.query("UPDATE global_settings SET value=jsonb_build_object('enabled',false,'channel_id','@legacy_channel','channel_url','https://t.me/legacy_channel') WHERE key='channel_gate'");
     const off = await q('SELECT name FROM feature_flags WHERE enabled=false ORDER BY name');
     assert.deepEqual(off.map((r) => r.name), ['shared_api_pool_enabled', 'subscription_sales_enabled']);
     assert.equal((await q('SELECT count(*)::int AS n FROM subscription_plans'))[0].n, 0);
+  });
+
+  await t.test('migration 003 adds multi-channel gate and tracks clicks plus attributed members', async () => {
+    const channel = await channelGate.addRequiredChannel({
+      chatId: '-1001234567890', title: 'Alfredo Test Channel', channelUrl: 'https://t.me/alfredo_test'
+    });
+    const joinUrl = await channelGate.getChannelJoinUrl(channel.id, '200001');
+    assert.match(joinUrl, /^https:\/\/alfredo-test\.example\/join\//);
+    const token = joinUrl.split('/').at(-1);
+    const inviteUrl = 'https://t.me/+tracked-invite';
+    const fakeBot = { api: { createChatInviteLink: async (chatId, options) => {
+      assert.equal(String(chatId), '-1001234567890');
+      assert.equal(options.member_limit, 1);
+      return { invite_link: inviteUrl };
+    } } };
+    assert.equal(await channelGate.resolveTrackedJoin(fakeBot, token), inviteUrl);
+    assert.equal(await channelGate.resolveTrackedJoin(fakeBot, token), inviteUrl);
+    const update = {
+      chat_member: {
+        old_chat_member: { status: 'left', user: { id: 300001 } },
+        new_chat_member: { status: 'member', user: { id: 300001, first_name: 'Joined', username: 'joined_user' } },
+        invite_link: { invite_link: inviteUrl }
+      }
+    };
+    assert.equal(await channelGate.recordChannelMemberUpdate(update), 1);
+    assert.equal(await channelGate.recordChannelMemberUpdate(update), 0);
+    const stats = await channelGate.getChannelStats(channel.id);
+    assert.equal(Number(stats[0].clicks), 2);
+    assert.equal(stats[0].members, 1);
+    assert.equal(stats[0].memberList[0].joined_user_id, '300001');
+    const membership = await channelGate.checkChannelMembership(
+      { getChatMember: async () => ({ status: 'member' }) }, 200001
+    );
+    assert.equal(membership.joined, true);
+    assert.equal(await channelGate.removeRequiredChannel(channel.id), 1);
   });
 
   // ---- API selection ----

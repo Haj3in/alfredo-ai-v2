@@ -662,3 +662,45 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED
 - **Next:** بازبینی و Merge.
 - **Local sync:** پس از Merge: `git pull --rebase origin main`.
+
+
+## 2026-12-26T22:26:08+02:00 — ChatGPT — اصلاح اعتبارسنجی Gemini و آمار چندکاناله قفل عضویت
+
+- **Status:** APPLIED ON BRANCH; awaiting CI and review.
+- **Branch:** `feat/channel-gate-analytics-gemini-fix`; based on current `main` commit `14b40890a6ef5a21987d71a17993b8404abea520`.
+- **PR #2 status correction:** PR #2 was merged by the repository owner on 2026-12-26 at 20:17 UTC; merge commit `14b40890a6ef5a21987d71a17993b8404abea520`. The previous handoff file incorrectly described it as open/unmerged. The main branch now contains the Gemini-only/API pool/subscription/Unlimited/UI changes. No claim is made here that the latest code is deployed to Altare.
+- **Files changed:** `src/ai/providers/gemini.js`, `tests/core.test.js`, `migrations/003_channel_gate_analytics.sql`, `src/bot/channel-gate.js`, `src/bot/handlers.js`, `src/bot/keyboards.js`, `src/bot/commands.js`, `src/index.js`.
+- **Gemini fix:** `verifyGeminiKey` previously sent `Authorization: Bearer` to the native `/v1beta/models` endpoint. It now uses `x-goog-api-key`, while the existing OpenAI-compatible generation endpoint continues to use Bearer authentication. Test now asserts the correct verification header and absence of Authorization.
+- **Channel gate:** Added additive Migration 003 for multiple required channels and per-user tracked join links. Owner commands: `/channels`, `/channeladd @channel https://t.me/channel`, `/channelremove ID`, `/channelstats [ID]`; legacy `/setchannel` now registers/disables a tracked channel. Owner panel's existing channel entry shows the list and summary. Each button points to Alfredo's `/join/:token` redirect; that route creates a one-member invite link and counts redirect opens. Telegram `chat_member` updates attribute actual joined member IDs/names to the channel. Webhook now requests `chat_member` updates.
+- **Measurement limitation:** Telegram does not expose click totals for arbitrary direct `t.me/channel` links. Clicks here mean requests to Alfredo's tracked redirect URL, not unique humans. Attributed joins are counted only when Telegram sends a `chat_member` update containing the invite link Alfredo created; joins through unrelated/public links are not attributed.
+- **Operational requirement:** Alfredo must be an administrator in every tracked channel with permission to invite users. If it is not, channel add is rejected or invite-link creation fails. Migration 003 is additive and has not been deployed to Altare.
+- **Tests:** Not yet run in this branch; PR CI must run Node 24/PostgreSQL 17 and verify migration 003 plus existing tests. No live Gemini, Telegram invite, or webhook integration test has been performed.
+- **Deploy:** NOT DEPLOYED.
+- **Next:** Open PR, inspect CI and review the invite-link attribution flow; only after approval/merge should Altare auto-deploy be checked. Then verify `/health`, add a test channel, click its gate link, join with a second Telegram account, and check `/channelstats`.
+- **Local sync:** After merge, user should run `git pull --rebase origin main` only if the local working tree is clean.
+
+
+## 2026-12-26T20:27:22.620Z UTC (2026-12-26 22:27:22 EET Europe/Helsinki) — ChatGPT — تکمیل اصلاحات و تست‌های آمار کانال
+
+- **Status:** APPLIED ON BRANCH; awaiting PR CI.
+- **Branch:** `feat/channel-gate-analytics-gemini-fix`.
+- **Files:** `src/bot/channel-gate.js`, `src/bot/handlers.js`, `src/ai/providers/gemini.js`, `tests/core.test.js`, `tests/integration.test.js`, `migrations/003_channel_gate_analytics.sql`.
+- **Change:** لینک عضویت برای هر کاربر/کانال پایدار و یکتا شد؛ لینک دعوت یک‌بارمصرف با انقضای ۲۴ساعته ساخته و در صورت انقضا تمدید می‌شود؛ کلیک‌های تکراری ثبت می‌شوند؛ عضو واقعی از `chat_member.invite_link` نسبت داده می‌شود؛ از ثبت دوباره یک عضو برای یک کانال جلوگیری شده است. آمار کلی تعداد اعضا و فهرست حداکثر ۲۰ عضو در جزئیات کانال از هم جدا شده‌اند. حذف کانال، تنظیم قدیمی همان کانال را نیز خاموش می‌کند. مسیر ایجاد لینک در بررسی‌های مکرر عضویت از نوشتن بی‌دلیل در DB جلوگیری می‌کند.
+- **Gemini verification:** HTTP 401 در بررسی غیرتولیدی به‌جای رد قطعی، `unknown` برمی‌گرداند تا کلید تازه‌ساخته‌شده یا موقتاً تأخیردار اشتباه رد نشود؛ 400 و 403 همچنان نامعتبر تلقی می‌شوند. تست واحد این رفتار را پوشش می‌دهد.
+- **Tests added/updated:** تست واحد هدر `x-goog-api-key` و نبود Bearer در Models List؛ تست PostgreSQL برای Migration 003، ایجاد لینک دعوت، شمارش دو کلیک، ثبت یک عضو و تأیید عضویت. این تست‌ها هنوز در GitHub Actions اجرا نشده‌اند.
+- **Deploy:** NOT DEPLOYED.
+- **Next:** PR CI را بررسی کن؛ در صورت شکست، پیش از Merge اصلاح شود. پس از Merge، Migration 003 در Altare خودکار اجرا خواهد شد و باید لاگ آن و مسیرهای `/health`، `/setapi` و `/channelstats` بررسی شوند.
+- **Local sync:** پس از Merge و فقط با Working Tree تمیز: `git pull --rebase origin main`.
+
+
+## 2026-12-26T20:30:30.459Z UTC (2026-12-26 22:30:30 EET Europe/Helsinki) — ChatGPT — نتیجه CI برای PR #3
+
+- **Status:** CI PASS; PR OPEN; NOT MERGED; NOT DEPLOYED.
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/3
+- **Head commit:** `4261647df37439bf5a9a2f3886244d22136c6011`.
+- **Tests:** GitHub Actions run `52004358284`, Node.js 24، PostgreSQL 17: `npm run check` موفق؛ **38/38 PASS، 0 FAIL، 0 SKIPPED**. بررسی Syntax همه فایل‌های JS نیز در همان دستور موفق شد.
+- **Fix after first CI attempt:** اجرای اول به‌علت newlineهای escape‌شده در تست `tests/core.test.js` شکست Syntax داشت؛ تست اصلاح شد و اجرای نهایی روی آخرین commit موفق است.
+- **Scope:** اصلاح هدر اعتبارسنجی Gemini و رفتار HTTP 401، Migration 003، مدیریت چند کانال قفل، لینک‌های دعوت رهگیری‌شده، شمارش کلیک و ثبت عضو واقعی از Telegram `chat_member`.
+- **Deploy:** عمداً انجام نشده است. Merge باعث Auto Deploy روی Altare و اجرای Migration 003 روی PostgreSQL زنده می‌شود.
+- **Next:** پیش از Merge، از PostgreSQL در Altare بکاپ قابل بازیابی تهیه و تأیید شود؛ سپس PR #3 بازبینی و Merge شود. پس از Deploy، Migration log، `/health`، ثبت کلید Gemini و آمار یک کانال آزمایشی بررسی شود.
+- **Local sync:** پس از Merge و تنها با Working Tree تمیز: `git pull --rebase origin main`.
