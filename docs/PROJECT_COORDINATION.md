@@ -662,3 +662,19 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED
 - **Next:** بازبینی و Merge.
 - **Local sync:** پس از Merge: `git pull --rebase origin main`.
+
+
+## 2026-12-26T22:26:08+02:00 — ChatGPT — اصلاح اعتبارسنجی Gemini و آمار چندکاناله قفل عضویت
+
+- **Status:** APPLIED ON BRANCH; awaiting CI and review.
+- **Branch:** `feat/channel-gate-analytics-gemini-fix`; based on current `main` commit `14b40890a6ef5a21987d71a17993b8404abea520`.
+- **PR #2 status correction:** PR #2 was merged by the repository owner on 2026-12-26 at 20:17 UTC; merge commit `14b40890a6ef5a21987d71a17993b8404abea520`. The previous handoff file incorrectly described it as open/unmerged. The main branch now contains the Gemini-only/API pool/subscription/Unlimited/UI changes. No claim is made here that the latest code is deployed to Altare.
+- **Files changed:** `src/ai/providers/gemini.js`, `tests/core.test.js`, `migrations/003_channel_gate_analytics.sql`, `src/bot/channel-gate.js`, `src/bot/handlers.js`, `src/bot/keyboards.js`, `src/bot/commands.js`, `src/index.js`.
+- **Gemini fix:** `verifyGeminiKey` previously sent `Authorization: Bearer` to the native `/v1beta/models` endpoint. It now uses `x-goog-api-key`, while the existing OpenAI-compatible generation endpoint continues to use Bearer authentication. Test now asserts the correct verification header and absence of Authorization.
+- **Channel gate:** Added additive Migration 003 for multiple required channels and per-user tracked join links. Owner commands: `/channels`, `/channeladd @channel https://t.me/channel`, `/channelremove ID`, `/channelstats [ID]`; legacy `/setchannel` now registers/disables a tracked channel. Owner panel's existing channel entry shows the list and summary. Each button points to Alfredo's `/join/:token` redirect; that route creates a one-member invite link and counts redirect opens. Telegram `chat_member` updates attribute actual joined member IDs/names to the channel. Webhook now requests `chat_member` updates.
+- **Measurement limitation:** Telegram does not expose click totals for arbitrary direct `t.me/channel` links. Clicks here mean requests to Alfredo's tracked redirect URL, not unique humans. Attributed joins are counted only when Telegram sends a `chat_member` update containing the invite link Alfredo created; joins through unrelated/public links are not attributed.
+- **Operational requirement:** Alfredo must be an administrator in every tracked channel with permission to invite users. If it is not, channel add is rejected or invite-link creation fails. Migration 003 is additive and has not been deployed to Altare.
+- **Tests:** Not yet run in this branch; PR CI must run Node 24/PostgreSQL 17 and verify migration 003 plus existing tests. No live Gemini, Telegram invite, or webhook integration test has been performed.
+- **Deploy:** NOT DEPLOYED.
+- **Next:** Open PR, inspect CI and review the invite-link attribution flow; only after approval/merge should Altare auto-deploy be checked. Then verify `/health`, add a test channel, click its gate link, join with a second Telegram account, and check `/channelstats`.
+- **Local sync:** After merge, user should run `git pull --rebase origin main` only if the local working tree is clean.
