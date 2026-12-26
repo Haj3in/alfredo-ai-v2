@@ -385,7 +385,7 @@ async function ownerAiProvidersScreen(notice = '') {
     'سرویسی را انتخاب کن تا فهرست مدل‌هایش را ببینی.'
   ];
   if (notice) lines.push('', notice);
-  return { text: lines.join('\\n'), keyboard: ownerAiProvidersKeyboard(selection.provider) };
+  return { text: lines.join('\n'), keyboard: ownerAiProvidersKeyboard(selection.provider) };
 }
 
 async function ownerAiProviderModelsScreen(provider, page = 0, notice = '') {
@@ -430,7 +430,7 @@ async function ownerAiProviderModelsScreen(provider, page = 0, notice = '') {
   }
 
   return {
-    text: lines.join('\\n'),
+    text: lines.join('\n'),
     keyboard: ownerAiModelsKeyboard(provider, models, selectedModel, safePage)
   };
 }
@@ -730,7 +730,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       return show(screen.text, screen.keyboard);
     }
     if (data.startsWith('owner:models:page:')) {
-      const match = data.match(/^owner:models:page:(openrouter|manageit|gemini):(\\d+)$/);
+      const match = data.match(/^owner:models:page:(openrouter|manageit|gemini):(\d+)$/);
       if (!match) return show('صفحه‌بندی مدل معتبر نیست.');
       const page = Number(match[2]);
       const screen = await ownerAiProviderModelsScreen(match[1], page);
@@ -750,7 +750,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       return ctx.editMessageText(screen.text, { ...HTML, reply_markup: screen.keyboard });
     }
     if (data.startsWith('owner:models:pick:')) {
-      const match = data.match(/^owner:models:pick:(openrouter|manageit|gemini):(\\d+)$/);
+      const match = data.match(/^owner:models:pick:(openrouter|manageit|gemini):(\d+)$/);
       if (!match) return show('مدل انتخاب‌شده معتبر نیست.');
       const [, provider, indexText] = match;
       const index = Number(indexText);
