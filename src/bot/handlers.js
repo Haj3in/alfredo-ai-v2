@@ -13,10 +13,12 @@ import { setQuotaExemption, listQuotaExemptions } from '../quotas/exemptions.js'
 import { getUsage } from '../quotas/manager.js';
 import { enqueueJob } from '../queue/repository.js';
 import { userPassesChannelGate, addRequiredChannel, removeRequiredChannel, listRequiredChannels, getChannelStats, recordChannelMemberUpdate, setRequiredChannelEnabled } from './channel-gate.js';
-import { startKeyboard, toneKeyboard, ownerKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard } from './keyboards.js';
+import { startKeyboard, toneKeyboard, ownerKeyboard, ownerGeminiModelsKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard } from './keyboards.js';
 import { esc, HTML } from './html.js';
 import * as T from './texts.js';
 import { ownerDashboard, startBroadcast, setChannelGate, setAdCampaign, setQuotaPolicy, addSystemGeminiKey, listSystemGeminiKeys, deleteSystemGeminiKey } from '../admin/owner-service.js';
+import { getGeminiChatModel } from '../ai/models.js';
+import { getPlatformGeminiModel, setPlatformGeminiModel } from '../ai/model-settings.js';
 import { TONE_PROFILES, normalizeToneProfile } from '../personality/profiles.js';
 
 const privateChat = (ctx) => ctx.chat?.type === 'private';
@@ -369,6 +371,37 @@ async function subscriptionStatusText() {
   ].join('\n');
 }
 
+async function ownerGeminiModelScreen() {
+  const [selectedModel, keys] = await Promise.all([
+    getPlatformGeminiModel(),
+    listSystemGeminiKeys()
+  ]);
+  const selected = getGeminiChatModel(selectedModel);
+  const overrideCount = keys.filter((key) => Boolean(key.model)).length;
+  const lines = [
+    '<b>🧠 مدل پیش‌فرض Alfredo</b>',
+    '',
+    `مدل فعال: <b>${esc(selected?.label || selectedModel)}</b>`,
+    `<code>${esc(selectedModel)}</code>`,
+    '',
+    'یکی از چهار گزینه را بزن؛ تغییر ذخیره می‌شود و روی درخواست‌های بعدی اثر می‌گذارد.',
+    '',
+    '💸 <b>Flash-Lite</b> — کم‌هزینه‌ترین و سریع؛ مناسب استفاده پرتعداد.',
+    '⭐ <b>Helium</b> — کیفیت و سرعت متعادل؛ گزینه پیشنهادی برای دستیار عمومی.',
+    '🧠 <b>Neon</b> — تحلیل و کدنویسی قوی‌تر؛ نیازمند پلن پولی Gemini API.',
+    '🔬 <b>Carbon</b> — استدلال عمیق‌تر؛ نیازمند پلن پولی Gemini API و گران‌تر.',
+    '',
+    'مدل‌های پولی با انتخاب‌کردن فعال یا شارژ نمی‌شوند؛ فقط درخواست‌های بعدی از آن مدل استفاده می‌کنند.',
+    'دسترسی واقعی هر مدل به نوع حساب و پروژه Google وابسته است.'
+  ];
+  if (overrideCount) {
+    lines.push('', `🔑 ${overrideCount} کلید سیستمی مدل اختصاصی دارد؛ مدل اختصاصی آن کلیدها بر این پیش‌فرض مقدم است.`);
+  } else {
+    lines.push('', 'این پیش‌فرض برای کلیدهایی استفاده می‌شود که مدل اختصاصی ندارند.');
+  }
+  return { text: lines.join('\\n'), keyboard: ownerGeminiModelsKeyboard(selectedModel) };
+}
+
 export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
   bot.use(async (ctx, next) => {
     if (ctx.from?.id) await ensureUser(ctx.from);
@@ -647,11 +680,28 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
   bot.callbackQuery(/^owner:/, async (ctx) => {
     if (!privateChat(ctx)) return ctx.answerCallbackQuery({ text: 'پنل مالک فقط در پی‌وی در دسترسه.', show_alert: true });
     if (!isPlatformOwner(ctx.from.id, env.ownerId)) return ctx.answerCallbackQuery({ text: 'فقط مالک اصلی اجازه دارد.', show_alert: true });
-    const action = ctx.callbackQuery.data.split(':')[1];
-    const show = async (body) => {
+    const data = ctx.callbackQuery.data;
+    const action = data.split(':')[1];
+    const show = async (body, replyMarkup = ownerKeyboard()) => {
       await ctx.answerCallbackQuery().catch(() => {});
-      return ctx.editMessageText(body, { ...HTML, reply_markup: ownerKeyboard() });
+      return ctx.editMessageText(body, { ...HTML, reply_markup: replyMarkup });
     };
+    if (action === 'menu') return show(T.ownerDashboardText(await ownerDashboard()));
+    if (action === 'models') {
+      const screen = await ownerGeminiModelScreen();
+      return show(screen.text, screen.keyboard);
+    }
+    if (data.startsWith('owner:model:set:')) {
+      const model = data.slice('owner:model:set:'.length);
+      try {
+        await setPlatformGeminiModel({ actorId: ctx.from.id, model });
+      } catch (error) {
+        return ctx.answerCallbackQuery({ text: error.message || 'ذخیره مدل انجام نشد.', show_alert: true });
+      }
+      const screen = await ownerGeminiModelScreen();
+      await ctx.answerCallbackQuery({ text: 'مدل پیش‌فرض ذخیره شد ✅' }).catch(() => {});
+      return ctx.editMessageText(screen.text, { ...HTML, reply_markup: screen.keyboard });
+    }
     if (action === 'dashboard') return show(T.ownerDashboardText(await ownerDashboard()));
     if (action === 'keys') {
       const rows = await listSystemGeminiKeys();
