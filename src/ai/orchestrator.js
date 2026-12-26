@@ -4,6 +4,8 @@ import { pool } from '../database/pool.js';
 import { getAvailableCredentials, revealCredential, markCredentialSuccess, markCredentialFailure } from './key-pool.js';
 import { listSharedCandidates, reserveSharedUse } from './shared-pool.js';
 import { requestGemini } from './providers/gemini.js';
+import { getPlatformGeminiModel } from './model-settings.js';
+import { resolveGeminiModel } from './models.js';
 
 async function logUsage({ requestId, userId, chatId, model, credential, source, result, status, errorCode }) {
   const keyOwnerId = credential?.owner_type === 'user' ? credential.owner_id : null;
@@ -27,10 +29,11 @@ export async function generateCompletion({ userId, chatId, chatType, messages, p
   const isPrivate = chatType === 'private';
   const tried = new Set();
   const cooledProjects = new Set();
+  const platformDefaultModel = await getPlatformGeminiModel();
 
   async function attempt(credential, source) {
     if (credential.project_ref && cooledProjects.has(credential.project_ref)) return null;
-    const model = credential.model || preferredModel || env.defaultGeminiModel;
+    const model = resolveGeminiModel({ credentialModel: credential.model, preferredModel, defaultModel: platformDefaultModel || env.defaultGeminiModel });
     let result;
     try {
       const apiKey = revealCredential(credential, env.encryptionKey);
