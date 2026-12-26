@@ -775,3 +775,15 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** PR #6 not merged at this log entry; no production deployment for the dynamic catalog/diagnostic change.
 - **Next:** Merge PR #6 after confirming the green check, then verify Altare deploy and test owner flow with a real system key.
 - **Local sync:** After merge and only with a clean working tree: `git pull --rebase origin main`.
+
+
+## 2026-12-26T21:00:15.331Z (2026-12-26T23:00:15+02:00 Europe/Helsinki) — ChatGPT — ادغام PR #6
+
+- **Status:** MERGED TO MAIN; production deployment not verified.
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/6
+- **Merge commit:** d27e5a77d7fafcf0e8690e80ed2876561c74d7b5.
+- **CI:** Node.js 24 / PostgreSQL 17 run 52007683002 passed on source commit 59c48fb2ed671edbe094dba023de31bfce586363: **42/42 PASS, 0 FAIL, 0 SKIPPED**. The final docs-only commit 5b798d4c5224df931326beffe3cc917ab7900974 also passed workflow run 52007795870.
+- **Files merged:** live Gemini model catalog, owner model settings UI, pre-save live model test, per-key catalog compatibility check, owner-only safe AI failure diagnostics, improved natural vocative detection and corresponding tests.
+- **Deploy:** Merge to main may trigger Altare Auto Deploy. The health URL https://alfredo-ai.go.altare.global/health was not accessible from the available verification client; do not claim production health or Telegram live behavior yet.
+- **Next:** Verify Altare deployment/runtime logs, then in Telegram /owner → «مدل هوش مصنوعی» → «بروزرسانی فهرست». Confirm the key count, select a model (it is tested before saving), and test a normal private message plus a group vocative.
+- **Local sync:** User should only run git pull --rebase origin main after confirming the local working tree is clean.
