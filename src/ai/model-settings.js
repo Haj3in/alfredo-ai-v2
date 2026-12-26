@@ -69,7 +69,7 @@ export async function setPlatformAiModel({ actorId, provider, model }, db = pool
     const entry = settings.model_catalog?.models?.find((item) => item.id === selected);
     if (!entry || entry.selectable !== true) throw new Error('این مدل در فهرست مدل‌های متنی Gemini نیست.');
   } else if (provider === 'openrouter') {
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9._/:+-]{0,179}$/.test(selected) || !settings.openrouter_model_catalog?.models?.some((item) => item.id === selected)) {
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._/:+-]{0,179}$/.test(selected) || (selected !== 'openrouter/free' && !settings.openrouter_model_catalog?.models?.some((item) => item.id === selected))) {
       throw new Error('این مدل در فهرست فعلی OpenRouter وجود ندارد؛ فهرست را تازه‌سازی کن.');
     }
   } else if (!MANAGEIT_MODEL_IDS.has(selected)) {
