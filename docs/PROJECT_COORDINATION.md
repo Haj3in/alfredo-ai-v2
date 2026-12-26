@@ -815,3 +815,15 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Merge/deploy:** PR #7 remains open as of this log entry; not deployed to Altare yet.
 - **Next:** Verify final docs-only CI, merge PR #7, then verify runtime health and Telegram owner model catalog. Do not treat GitHub merge as proof of production deployment.
 - **Local sync:** After merge only and only if local working tree is clean: `git pull --rebase origin main`.
+
+## 2026-12-26T21:14:26.979Z (2026-12-26T23:14:26+02:00 Europe/Helsinki) — ChatGPT — ادغام کاتالوگ کامل Gemini (PR #7)
+
+- **Status:** MERGED TO MAIN; production deployment not verified.
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/7
+- **Merge commit:** efbfe2ae135096d11d6e4d5626168b5f8d88bc1f.
+- **CI:** Node.js 24 / PostgreSQL 17 run `52009319935` on implementation head `59278b5bd6ba1f06522fd4df9cbf7b1143abef2e`: 45/45 PASS. Final docs-only follow-up run `52009468202` on commit `787d7e767912f978898cd969a92b4a9aeac4f9ed`: 45/45 PASS. 0 failures, 0 skipped.
+- **Change:** Complete native `GET /v1beta/models` catalog (pagination) with all API-returned models, display metadata, methods, token limits, versions/aliases. Non-chat models remain visible and locked; only `generateContent` is selectable. Native `generateContent` is now the runtime for chat as well.
+- **Per-key safety:** Only store `generateContent` models in each key's selectable map; runtime does not route text-chat models to a key which does not list them as generateContent-capable. Test-before-save retained.
+- **Deployment:** Merge to main may trigger Altare Auto Deploy. `https://alfredo-ai.go.altare.global/health` could not be verified using the available request client. Do not claim production health or Telegram live state until owner confirms deployment and actual Telegram refresh/test.
+- **Next:** After Altare deploy, Telegram `/owner` → «مدل هوش مصنوعی» → «بروزرسانی فهرست کامل». Confirm total count / chat count, select a text model (real test before save), then check normal private reply and group invocation. Keep other model families visible but locked for text chat.
+- **Local sync:** User should only run `git pull --rebase origin main` after confirming the local working tree is clean.
