@@ -609,3 +609,16 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** انتظار می‌رود Auto Deploy شاخه main اجرا شود؛ هنوز لاگ Deploy پس از Merge مشاهده نشده و وضعیت سلامت App تأیید نشده است.
 - **Next:** کاربر در Altare → Logs، Deploy جدید با commit `2e62830` را بررسی کند. در صورت موفقیت Migration، مسیر `/health` باید `status: ok` و `database: connected` برگرداند.
 - **Local sync:** بله؛ پس از اطمینان از تمیزبودن Working Tree، کاربر باید `git pull --rebase origin main` اجرا کند.
+
+
+## 2026-12-26T21:04:58+02:00 — User + ChatGPT — اولین اجرای سالم Alfredo روی Altare
+
+- **Status:** APPLIED (deployment event observed from user-provided Altare logs)
+- **Commit/Branch:** فعال‌سازی commit کوتاه‌شده `1e98290` روی App؛ در main این نسخه از اصلاح TLS ادغام‌شده با commit کامل `2e628303907aa9064b815ba48e1439fa57a522a4` ساخته شده و مستند هماهنگی پس از آن با commit `1e9829066dbad83b775f77c22739f3a7e9b7fe60` به‌روز شده بود. شناسه Deploy مشاهده‌شده در Altare: `1e98290`.
+- **Files:** بدون تغییر فایل برنامه؛ فقط رخداد عملیاتی در این Change Log ثبت می‌شود.
+- **Change:** طبق لاگ Altare در ۲۶ دسامبر ۲۰۲۶، برنامه با Node.js 24 اجرا شد و پیام `Alfredo AI V2 listening on 0.0.0.0:28237` ثبت شد. Webhook با نشانی `https://alfredo-ai.go.altare.global/telegram` پیکربندی شد. چند درخواست POST به `/telegram` با HTTP 200 پاسخ گرفتند. درخواست GET به `/` با 404 پاسخ گرفت که با نبودن route ریشه در نسخه فعلی سازگار است و به‌تنهایی خطای سلامت محسوب نمی‌شود.
+- **Reason:** ثبت نخستین اجرای Runtime و دریافت موفق درخواست Webhook پس از رفع خطای TLS دیتابیس.
+- **Tests:** لاگ Altare ارسالی کاربر بررسی شد؛ Startup و Webhook registration در لاگ موفق‌اند. HTTP 200 برای POSTهای تلگرام مشاهده شد. مسیر `/health` هنوز مستقیماً از سمت کاربر آزمایش و پاسخ آن مشاهده نشده؛ ابزار مرور نیز نتوانست به endpoint دسترسی پیدا کند. تست گفت‌وگوی واقعی /start و بررسی خروجی بات هنوز باید توسط کاربر انجام شود.
+- **Deploy:** LIVE در Altare طبق رویداد `Live: 1e98290`؛ هنوز Production readiness یا آمادگی انتشار عمومی تأیید نشده است.
+- **Next:** کاربر `https://alfredo-ai.go.altare.global/health` را در مرورگر باز کند و سپس در تلگرام به بات `/start` بفرستد. نتیجه JSON مسیر health و رفتار بات را گزارش کند. در صورت عدم پاسخ /start، Runtime Logs همان لحظه را بررسی کنیم.
+- **Local sync:** بله؛ آخرین commit مستندات روی main از طریق GitHub ثبت شده است. اگر Working Tree محلی تمیز است، `git pull --rebase origin main` اجرا شود.
