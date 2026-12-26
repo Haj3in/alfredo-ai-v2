@@ -28,10 +28,10 @@ export async function addRequiredChannel({ chatId, title, channelUrl }) {
   return result.rows[0];
 }
 
-export async function setRequiredChannelEnabled(chatId, enabled) {
+export async function setRequiredChannelEnabled(chatId, enabled, alternateId = null) {
   const result = await pool.query(
-    'UPDATE required_channels SET enabled=$2,updated_at=now() WHERE chat_id=$1',
-    [String(chatId), Boolean(enabled)]
+    'UPDATE required_channels SET enabled=$2,updated_at=now() WHERE chat_id=$1 OR ($3::text IS NOT NULL AND chat_id=$3)',
+    [String(chatId), Boolean(enabled), alternateId === null ? null : String(alternateId)]
   );
   return result.rowCount;
 }
