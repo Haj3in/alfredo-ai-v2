@@ -704,3 +704,16 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** عمداً انجام نشده است. Merge باعث Auto Deploy روی Altare و اجرای Migration 003 روی PostgreSQL زنده می‌شود.
 - **Next:** پیش از Merge، از PostgreSQL در Altare بکاپ قابل بازیابی تهیه و تأیید شود؛ سپس PR #3 بازبینی و Merge شود. پس از Deploy، Migration log، `/health`، ثبت کلید Gemini و آمار یک کانال آزمایشی بررسی شود.
 - **Local sync:** پس از Merge و تنها با Working Tree تمیز: `git pull --rebase origin main`.
+
+
+## 2026-12-26T20:38:58.373Z UTC (2026-12-26 22:38:58 EET Europe/Helsinki) — ChatGPT — اصلاح تکمیلی مسیر اعتبارسنجی Gemini پس از Merge PR #3
+
+- **Status:** APPLIED ON FOLLOW-UP BRANCH; awaiting PR #4 CI.
+- **Main/PR status:** PR #3 was merged at `69ec7ea5436779fd16fe150c2b63b0899458c5d6`. The branch contained a follow-up correction not included in that merge.
+- **Issue found:** The key verifier used `/v1beta/openai/models` while the code sent `x-goog-api-key`. That endpoint is not the native Models List route for which this header is documented. The previous response's path explanation was inaccurate.
+- **Fix:** `MODELS_ENDPOINT` now points to `https://generativelanguage.googleapis.com/v1beta/models`; request uses `x-goog-api-key`. Chat generation remains on `/v1beta/openai/chat/completions` with Bearer authentication. Test now asserts the exact native endpoint and header.
+- **Files:** `src/ai/providers/gemini.js`, `tests/core.test.js`, this log.
+- **Tests:** No CI run has yet been confirmed for this follow-up two-file correction. PR #3's earlier 38/38 PASS does not cover this last endpoint-path change.
+- **Deploy:** NOT DEPLOYED for this follow-up correction. PR #3 merge may already have triggered an Altare deploy; do not assume the verifier correction is live.
+- **Next:** Open PR #4, wait for Node 24/PostgreSQL 17 CI to pass, then merge and confirm Altare deployment. Do not send API keys in chat.
+- **Local sync:** User should sync main only after follow-up PR merge and only with a clean working tree.

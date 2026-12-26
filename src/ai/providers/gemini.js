@@ -2,7 +2,7 @@ import { chatCompletion } from './chat-completions.js';
 
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 
-const MODELS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/openai/models';
+const MODELS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 /**
  * Cheap key check that spends no generation quota.
