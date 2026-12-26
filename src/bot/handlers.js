@@ -379,51 +379,66 @@ async function ownerGeminiModelScreen(page = 0, notice = '') {
     getPlatformGeminiModel()
   ]);
   const catalog = settings.model_catalog || null;
-  const models = (catalog?.models || []).map((item) => {
-    const info = getGeminiChatModel(item.id);
-    return { ...item, label: info?.label || item.id };
-  });
+  const models = catalog?.models || [];
+  const selectableCount = models.filter((item) => item.selectable === true).length;
   const counts = keys.reduce((acc, key) => {
     acc[key.status] = (acc[key.status] || 0) + 1;
     return acc;
   }, {});
-  const selected = getGeminiChatModel(selectedModel);
+  const selected = models.find((item) => item.id === selectedModel) || getGeminiChatModel(selectedModel);
   const overrideCount = keys.filter((key) => Boolean(key.model)).length;
   const refreshedAt = catalog?.refreshed_at
     ? new Date(catalog.refreshed_at).toLocaleString('fa-IR', { timeZone: 'Europe/Helsinki' })
     : 'هنوز بروزرسانی نشده';
   const lines = [
-    '<b>🧠 فهرست زنده مدل‌های Gemini</b>',
+    '<b>🧠 کاتالوگ کامل مدل‌های Gemini</b>',
     '',
-    `مدل پیش‌فرض: <b>${esc(selected?.label || selectedModel)}</b>`,
+    `مدل پیش‌فرض: <b>${esc(selected?.displayName || selected?.label || selectedModel)}</b>`,
     `<code>${esc(selectedModel)}</code>`,
     '',
     `کلیدهای سیستمی: فعال ${counts.active || 0} · در انتظار ${counts.cooldown || 0} · نامعتبر ${counts.invalid || 0} · خاموش ${counts.disabled || 0}`,
     `آخرین بروزرسانی: ${esc(refreshedAt)}`
   ];
-  if (catalog) lines.push(`کلیدهای پاسخ‌گو به فهرست: ${catalog.keys_succeeded || 0} از ${catalog.keys_checked || 0}`);
+  if (catalog) {
+    lines.push(
+      `مدل‌های دیده‌شده: <b>${models.length}</b> · قابل انتخاب برای چت: <b>${selectableCount}</b> · مخصوص APIهای دیگر: <b>${models.length - selectableCount}</b>`,
+      `کلیدهای پاسخ‌گو: ${catalog.keys_succeeded || 0} از ${catalog.keys_checked || 0}`
+    );
+  }
   if (overrideCount) lines.push(`مدل اختصاصی روی ${overrideCount} کلید سیستمی تنظیم شده؛ آن کلیدها از مدل اختصاصی خودشان استفاده می‌کنند.`);
   if (notice) lines.push('', notice);
+
   if (!keys.length) {
     lines.push('', 'هیچ کلید سیستمی ثبت نشده است. ابتدا یک کلید Gemini سیستمی اضافه کن.');
   } else if (!models.length) {
-    lines.push('', 'هنوز فهرست مدلی از Google دریافت نشده است. دکمه «بروزرسانی فهرست» را بزن.');
+    lines.push('', 'فهرست هنوز دریافت نشده است. «بروزرسانی فهرست کامل» را بزن.');
   } else {
-    lines.push('', `مدل‌های قابل انتخاب: ${models.length}`);
-    lines.push('فقط مدل‌هایی نمایش داده می‌شوند که از مسیر Chat Completions گوگل با دست‌کم یک کلید سیستمی دیده شده‌اند.');
-    if (!models.some((item) => item.id === selectedModel)) {
-      lines.push('', '⚠️ مدل فعلی در آخرین فهرست کلیدهای سیستمی دیده نمی‌شود؛ انتخاب مدل تازه و تست آن را انجام بده.');
-    }
+    lines.push('', '<b>راهنمای وضعیت:</b> ✅ قابل انتخاب برای پاسخ متنی Alfredo · 🔒 مخصوص قابلیت یا API دیگر');
     const startIndex = Math.max(0, Number(page) || 0);
     const pageModels = models.slice(startIndex, startIndex + 8);
     lines.push('', ...pageModels.map((item) => {
-      const selectedMark = item.id === selectedModel ? '✅ ' : '';
-      return `${selectedMark}<b>${esc(item.label)}</b> · ${item.project_count || item.credential_ids?.length || 0} پروژه\n<code>${esc(item.id)}</code>`;
+      const isSelected = item.id === selectedModel;
+      const methods = (item.supportedGenerationMethods || []).join('، ') || 'روش نامشخص';
+      const limits = [
+        item.inputTokenLimit ? `ورودی ${Number(item.inputTokenLimit).toLocaleString('en-US')}` : null,
+        item.outputTokenLimit ? `خروجی ${Number(item.outputTokenLimit).toLocaleString('en-US')}` : null
+      ].filter(Boolean).join(' · ');
+      const status = item.selectable === true ? '✅ قابل انتخاب برای چت' : '🔒 فقط قابلیت‌های دیگر';
+      const description = String(item.description || '').replace(/\\s+/g, ' ').slice(0, 105);
+      return [
+        `${isSelected ? '⭐ ' : ''}<b>${esc(item.displayName || item.id)}</b>`,
+        `<code>${esc(item.id)}</code>`,
+        `نسخه: ${esc(item.version || '—')} · ${status}`,
+        limits ? esc(limits) : '',
+        `روش‌ها: ${esc(methods)}`,
+        description ? esc(description) : ''
+      ].filter(Boolean).join('\\n');
     }));
+    if (!selectableCount) lines.push('', 'هیچ مدل دارای generateContent در کلیدهای سیستمی پیدا نشد.');
   }
-  lines.push('', '<i>انتخاب هر مدل ابتدا با یک درخواست واقعی و کوتاه آزمایش می‌شود؛ فقط در صورت موفقیت ذخیره خواهد شد. این تست مقدار کمی از سهمیه را مصرف می‌کند.</i>');
+  lines.push('', '<i>فهرست از API اصلی Google و با صفحه‌بندی دریافت می‌شود. مدل‌های مخصوص صوت، Live، تصویر و embedding هم در فهرست دیده می‌شوند، اما فقط مدل‌های دارای generateContent برای انتخاب چت فعال‌اند. انتخاب مدل با تست واقعی و کوتاه انجام می‌شود.</i>');
   return {
-    text: lines.join('\n'),
+    text: lines.join('\\n'),
     keyboard: ownerGeminiModelsKeyboard(models, selectedModel, page)
   };
 }
@@ -716,10 +731,10 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       await ctx.answerCallbackQuery({ text: 'در حال دریافت فهرست مدل‌ها از Google...' }).catch(() => {});
       const refreshed = await refreshSystemGeminiModelCatalog({ actorId: ctx.from.id });
       const notice = refreshed.success
-        ? `فهرست دریافت شد: ${refreshed.modelCount} مدل · ${refreshed.keysSucceeded}/${refreshed.keysChecked} کلید پاسخ داد.`
+        ? `فهرست کامل دریافت شد: ${refreshed.modelCount} مدل · ${refreshed.selectableCount} مدل قابل انتخاب برای چت · ${refreshed.keysSucceeded}/${refreshed.keysChecked} کلید پاسخ داد.`
         : refreshed.code === 'NO_ACTIVE_SYSTEM_KEYS'
           ? 'هیچ کلید سیستمی فعالی برای دریافت فهرست وجود ندارد. وضعیت کلیدها را بررسی کن.'
-          : 'دریافت فهرست از همه کلیدهای فعال ناموفق بود. کلید و وضعیت دسترسی Gemini API را بررسی کن؛ فهرست قبلی پاک نشده است.';
+          : 'دریافت فهرست از کلیدهای فعال ناموفق بود. کلید و دسترسی Gemini API را بررسی کن؛ فهرست قبلی پاک نشده است.';
       const screen = await ownerGeminiModelScreen(0, notice);
       return ctx.editMessageText(screen.text, { ...HTML, reply_markup: screen.keyboard });
     }
@@ -742,8 +757,22 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       const screen = await ownerGeminiModelScreen();
       return show(screen.text, screen.keyboard);
     }
-    if (data.startsWith('owner:model:set:')) {
-      const model = data.slice('owner:model:set:'.length);
+    if (data.startsWith('owner:model:pick:') || data.startsWith('owner:model:set:')) {
+      let model = null;
+      if (data.startsWith('owner:model:pick:')) {
+        const index = Number(data.slice('owner:model:pick:'.length));
+        const latestSettings = await getPlatformAiSettings();
+        const entry = Number.isSafeInteger(index) && index >= 0
+          ? latestSettings.model_catalog?.models?.[index]
+          : null;
+        if (!entry || entry.selectable !== true) {
+          return ctx.answerCallbackQuery({ text: 'این مدل برای پاسخ متنی قابل انتخاب نیست؛ فهرست را بروزرسانی کن.', show_alert: true });
+        }
+        model = entry.id;
+      } else {
+        model = data.slice('owner:model:set:'.length);
+      }
+
       const test = await testSystemGeminiModel({ actorId: ctx.from.id, model });
       if (!test.success) {
         return ctx.answerCallbackQuery({
