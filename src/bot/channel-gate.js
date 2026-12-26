@@ -61,6 +61,15 @@ export async function listRequiredChannels() {
 }
 
 export async function getRequiredChannels() {
+  // Import the legacy single-channel/environment configuration without overwriting an owner disable action.
+  const legacy = await getChannelGate();
+  if (legacy.enabled && legacy.channel_id && legacy.channel_url) {
+    await pool.query(
+      `INSERT INTO required_channels(chat_id,title,channel_url,enabled)
+       VALUES($1,'Required Telegram channel',$2,true) ON CONFLICT(chat_id) DO NOTHING`,
+      [String(legacy.channel_id), String(legacy.channel_url)]
+    );
+  }
   const result = await pool.query(
     'SELECT id,chat_id,title,channel_url FROM required_channels WHERE enabled=true ORDER BY id'
   );
