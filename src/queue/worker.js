@@ -1,0 +1,255 @@
+import { createHash } from 'node:crypto';
+import { pool } from '../database/pool.js';
+import { env } from '../config/env.js';
+import { buildPersonalityPrompt } from '../personality/profiles.js';
+import { buildConversationMessages } from '../memory/context.js';
+import { saveConversationTurn } from '../memory/repository.js';
+import { reserveQuota, finishQuota } from '../quotas/manager.js';
+import { generateCompletion } from '../ai/orchestrator.js';
+import { maybeGetAd, recordAdImpression } from '../ads/service.js';
+import { claimJob, completeJob, retryJob, enqueueJob, extendJobLock } from './repository.js';
+import { getUserSettings, getGroupSettings, isBlocked } from '../database/repository.js';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let broadcastBusy = false;
+
+async function reserveAutoGroupAttempt(chatId) {
+  const result = await pool.query(
+    `UPDATE group_settings SET
+       auto_counter_day=(now() AT TIME ZONE 'Asia/Tehran')::date,
+       auto_attempts_today=CASE WHEN auto_counter_day IS DISTINCT FROM (now() AT TIME ZONE 'Asia/Tehran')::date THEN 1 ELSE auto_attempts_today+1 END,
+       auto_last_attempt_at=now(),updated_at=now()
+     WHERE chat_id=$1 AND auto_participation=true
+       AND (auto_counter_day IS DISTINCT FROM (now() AT TIME ZONE 'Asia/Tehran')::date OR auto_attempts_today < auto_daily_limit)
+       AND (auto_last_attempt_at IS NULL OR auto_last_attempt_at < now()-(auto_cooldown_seconds * interval '1 second'))
+     RETURNING auto_attempts_today,auto_daily_limit`, [chatId]
+  );
+  return result.rowCount > 0;
+}
+
+async function processAiReply(bot, payload) {
+  const { message, userId, chatId, chatType, messageText } = payload;
+  const mode = payload.mode === 'auto' && chatType !== 'private' ? 'auto' : 'direct';
+  if (await isBlocked(userId)) return;
+  const userSettings = await getUserSettings(userId);
+  const groupSettings = chatType === 'private' ? null : await getGroupSettings(chatId);
+  if (chatType !== 'private' && groupSettings?.ai_enabled === false) return;
+  if (mode === 'auto' && !(await reserveAutoGroupAttempt(chatId))) return;
+
+  const tone = chatType === 'private'
+    ? { profile: userSettings.tone_profile, intensity: userSettings.tone_intensity }
+    : { profile: groupSettings.tone_profile, intensity: groupSettings.tone_intensity };
+  const personality = buildPersonalityPrompt({ ...tone, displayName: 'Alfredo' });
+  const memoryEnabled = chatType === 'private' || groupSettings?.memory_enabled !== false;
+  const messages = await buildConversationMessages({ chat: message.chat, userId, userText: messageText, personality, memoryEnabled });
+  if (mode === 'auto') messages.push({ role: 'system', content: 'این پیام بدون منشن یا خطاب مستقیم رسیده است. فقط اگر واقعاً نکته مفید، شوخی طبیعی یا پاسخ اجتماعی مناسبی داری جواب بده؛ اگر سکوت بهتر است، دقیقاً فقط [[NO_REPLY]] برگردان و هیچ متن دیگری ننویس.' });
+
+  let reservation;
+  try {
+    reservation = await reserveQuota({
+      userId, chatId, chatType,
+      userOverride: userSettings.daily_limit_override,
+      groupOverride: groupSettings?.daily_limit_override,
+      memberGroupOverride: groupSettings?.member_daily_limit_override,
+      estimatedTokens: Math.ceil(messages.reduce((n, item) => n + String(item.content || '').length, 0) / 4) + env.aiMaxOutputTokens
+    });
+  } catch (error) {
+    if (error.code === 'QUOTA_EXCEEDED') {
+      await bot.api.sendMessage(chatId, 'سهمیه مجازت برای امروز تموم شده. فردا دوباره بیا سراغم؛ الان دیگه بودجه‌مون ته کشیده 😏', { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } });
+      return;
+    }
+    throw error;
+  }
+
+  let result;
+  try {
+    result = await generateCompletion({ userId, chatId, chatType, messages });
+  } catch (error) {
+    await finishQuota(reservation, { commit: false }).catch(() => {});
+    console.error('[ai] provider chain exhausted', { userId, chatId, details: error.details || error.message });
+    await bot.api.sendMessage(chatId, 'الان همه مسیرهای هوش مصنوعی‌ام گیر کردن. درخواستت رو نگه نداشتم؛ چند دقیقه دیگه دوباره صدام کن.', {
+      reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true }
+    }).catch((sendError) => console.error('[telegram] failed to send provider failure notice', sendError.message));
+    return;
+  }
+
+  // A user may delete their account or be blocked while a provider call is in
+  // flight. Re-check before sending or persisting any result.
+  if (await isBlocked(userId)) {
+    await finishQuota(reservation, { commit: false }).catch(() => {});
+    return;
+  }
+
+  // One model request is one quota unit, even if the answer cannot be delivered by Telegram.
+  await finishQuota(reservation, { commit: true, tokens: result.totalTokens })
+    .catch((error) => console.error('[quota] successful model request could not be committed', error.message));
+  if (mode === 'auto' && String(result.answer || '').trim() === '[[NO_REPLY]]') return;
+  const autoReplyHash = mode === 'auto'
+    ? createHash('sha256').update(String(result.answer || '').toLowerCase().replace(/\s+/g, ' ').trim()).digest('hex')
+    : null;
+  if (mode === 'auto' && groupSettings.last_auto_reply_hash === autoReplyHash) return;
+  try {
+    await bot.api.sendMessage(chatId, result.answer.slice(0, 3900), {
+      reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true }
+    });
+  } catch (error) {
+    console.error('[telegram] AI answer delivery failed after successful generation', error);
+    return;
+  }
+
+  if (mode === 'auto' && autoReplyHash) {
+    await pool.query('UPDATE group_settings SET last_auto_reply_hash=$2,updated_at=now() WHERE chat_id=$1', [chatId, autoReplyHash])
+      .catch((error) => console.error('[ai] could not save spontaneous reply fingerprint', error.message));
+  }
+  if (memoryEnabled) {
+    await saveConversationTurn(message.chat, userId, messageText, result.answer)
+      .catch((error) => console.error('[memory] conversation turn could not be saved', error.message));
+  }
+
+  try {
+    const ad = await maybeGetAd({
+      scopeType: chatType === 'private' ? 'private' : 'group',
+      scopeId: chatType === 'private' ? userId : chatId,
+      optedOut: chatType === 'private' ? userSettings.ads_opt_out === true : groupSettings?.ads_enabled === false
+    });
+    if (ad) {
+      const adUrl = ad.target_url && env.publicBaseUrl
+        ? `${env.publicBaseUrl.replace(/\/$/, '')}/r/${ad.id}`
+        : ad.target_url;
+      const adText = `📢 تبلیغ\n${String(ad.body || '').slice(0, 1000)}${adUrl ? `\n${adUrl}` : ''}`;
+      await bot.api.sendMessage(chatId, adText, { disable_web_page_preview: true });
+      await recordAdImpression({ scopeType: chatType === 'private' ? 'private' : 'group', scopeId: chatType === 'private' ? userId : chatId, campaignId: ad.id });
+    }
+  } catch (error) {
+    console.error('[ads] sponsored message delivery failed', error.message);
+  }
+}
+
+async function processBroadcastBatch(bot, payload) {
+  const broadcastId = Number(payload.broadcastId);
+  const broadcastResult = await pool.query('SELECT status,message FROM broadcasts WHERE id=$1', [broadcastId]);
+  if (!broadcastResult.rowCount || broadcastResult.rows[0].status === 'cancelled') return;
+  const message = broadcastResult.rows[0].message;
+  await pool.query("UPDATE broadcasts SET status='running' WHERE id=$1 AND status='queued'", [broadcastId]);
+
+  const { withTransaction } = await import('../database/pool.js');
+  const recipients = await withTransaction(async (client) => {
+    // Recover recipients abandoned by a process that died after claiming its batch.
+    await client.query(
+      "UPDATE broadcast_recipients SET status='pending',updated_at=now() WHERE broadcast_id=$1 AND status='sending' AND updated_at < now()-interval '2 minutes'",
+      [broadcastId]
+    );
+    const selected = await client.query(
+      `SELECT chat_id FROM broadcast_recipients
+       WHERE broadcast_id=$1 AND status='pending'
+       ORDER BY chat_id LIMIT 20 FOR UPDATE SKIP LOCKED`, [broadcastId]
+    );
+    if (selected.rowCount) {
+      await client.query(
+        `UPDATE broadcast_recipients SET status='sending',updated_at=now()
+         WHERE broadcast_id=$1 AND chat_id = ANY($2::bigint[])`,
+        [broadcastId, selected.rows.map((row) => row.chat_id)]
+      );
+    }
+    return selected;
+  });
+
+  if (!recipients.rowCount) {
+    const counts = await pool.query(
+      `SELECT count(*) FILTER (WHERE status='pending')::int AS pending,
+              count(*) FILTER (WHERE status='sending')::int AS sending
+       FROM broadcast_recipients WHERE broadcast_id=$1`, [broadcastId]
+    );
+    const pending = counts.rows[0].pending;
+    const sending = counts.rows[0].sending;
+    if (pending > 0 || sending > 0) {
+      await enqueueJob('broadcast_batch', { broadcastId }, new Date(Date.now() + 30000));
+      return;
+    }
+    await pool.query("UPDATE broadcasts SET status='done',completed_at=now() WHERE id=$1 AND status<>'cancelled'", [broadcastId]);
+    return;
+  }
+
+  for (const [index, recipient] of recipients.rows.entries()) {
+    const liveStatus = await pool.query('SELECT status FROM broadcasts WHERE id=$1', [broadcastId]);
+    if (!liveStatus.rowCount || liveStatus.rows[0].status === 'cancelled') {
+      const remainingIds = recipients.rows.slice(index).map((item) => item.chat_id);
+      if (remainingIds.length) {
+        await pool.query("UPDATE broadcast_recipients SET status='skipped',updated_at=now() WHERE broadcast_id=$1 AND chat_id=ANY($2::bigint[]) AND status='sending'", [broadcastId, remainingIds]);
+      }
+      return;
+    }
+    try {
+      await bot.api.sendMessage(recipient.chat_id, message, { disable_web_page_preview: true });
+      await pool.query("UPDATE broadcast_recipients SET status='sent',updated_at=now() WHERE broadcast_id=$1 AND chat_id=$2", [broadcastId, recipient.chat_id]);
+      await pool.query('UPDATE broadcasts SET sent_count=sent_count+1 WHERE id=$1', [broadcastId]);
+    } catch (error) {
+      const retryAfter = Number(error?.parameters?.retry_after || error?.error?.parameters?.retry_after || 0);
+      if (retryAfter > 0) {
+        const retryIds = recipients.rows.slice(index).map((item) => item.chat_id);
+        await pool.query(
+          "UPDATE broadcast_recipients SET status='pending',updated_at=now() WHERE broadcast_id=$1 AND chat_id=ANY($2::bigint[]) AND status='sending'",
+          [broadcastId, retryIds]
+        );
+        await enqueueJob('broadcast_batch', { broadcastId }, new Date(Date.now() + (retryAfter + 1) * 1000));
+        return;
+      }
+      await pool.query("UPDATE broadcast_recipients SET status='failed',last_error=$3,updated_at=now() WHERE broadcast_id=$1 AND chat_id=$2", [broadcastId, recipient.chat_id, String(error.message || error).slice(0, 500)]);
+      await pool.query('UPDATE broadcasts SET failed_count=failed_count+1 WHERE id=$1', [broadcastId]);
+    }
+    await sleep(45);
+  }
+
+  const remaining = await pool.query(
+    "SELECT count(*)::int AS n FROM broadcast_recipients WHERE broadcast_id=$1 AND status IN ('pending','sending')", [broadcastId]
+  );
+  if (remaining.rows[0].n > 0) {
+    await enqueueJob('broadcast_batch', { broadcastId }, new Date(Date.now() + 1000));
+  } else {
+    await pool.query("UPDATE broadcasts SET status='done',completed_at=now() WHERE id=$1 AND status<>'cancelled'", [broadcastId]);
+  }
+}
+
+async function processOne(bot) {
+  const job = await claimJob();
+  if (!job) return false;
+  const isBroadcast = job.job_type === 'broadcast_batch';
+  if (isBroadcast && broadcastBusy) {
+    await pool.query("UPDATE jobs SET status='pending',run_at=now()+interval '5 seconds',locked_until=NULL,attempts=GREATEST(0,attempts-1) WHERE id=$1", [job.id]);
+    return true;
+  }
+  const lockTimer = setInterval(() => {
+    extendJobLock(job.id).catch((error) => console.error(`[queue] could not extend job lock ${job.id}`, error.message));
+  }, 30000);
+  lockTimer.unref?.();
+  if (isBroadcast) broadcastBusy = true;
+  try {
+    if (job.job_type === 'ai_reply') await processAiReply(bot, job.payload);
+    else if (isBroadcast) await processBroadcastBatch(bot, job.payload);
+    else throw new Error(`Unknown job type: ${job.job_type}`);
+    await completeJob(job.id);
+  } catch (error) {
+    console.error(`[queue] job ${job.id} (${job.job_type}) failed`, error);
+    await retryJob(job.id, error, Math.min(60, 2 ** Math.min(job.attempts, 5)));
+  } finally {
+    clearInterval(lockTimer);
+    if (isBroadcast) broadcastBusy = false;
+  }
+  return true;
+}
+
+export function startQueueWorker(bot) {
+  let busy = false;
+  const timer = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const results = await Promise.allSettled(Array.from({ length: env.aiQueueConcurrency }, () => processOne(bot)));
+      for (const result of results) if (result.status === 'rejected') console.error('[queue] worker task rejected', result.reason);
+    } catch (error) {
+      console.error('[queue] worker loop failed', error);
+    } finally { busy = false; }
+  }, 350);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}

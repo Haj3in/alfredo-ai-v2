@@ -1,0 +1,10 @@
+node_modules
+.env
+.env.*
+!.env.example
+.git
+coverage
+*.log
+*.zip
+*.bak
+.DS_Store

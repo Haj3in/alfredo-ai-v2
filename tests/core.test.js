@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { encryptSecret, decryptSecret } from '../src/ai/crypto.js';
+import { isAddressingAlfredo, shouldQueueGroupAI, resolveGroupInvocation } from '../src/personality/invocation.js';
+import { TONE_PROFILES, normalizeToneProfile, buildPersonalityPrompt } from '../src/personality/profiles.js';
+import { conversationScope } from '../src/memory/scopes.js';
+
+const key = Buffer.alloc(32, 7).toString('base64');
+
+test('AES-256-GCM credential encryption round trips and does not store plaintext', () => {
+  const plain = 'AIzaSyExample-secret-key-value';
+  const cipher = encryptSecret(plain, key);
+  assert.notEqual(cipher, plain);
+  assert.equal(decryptSecret(cipher, key), plain);
+});
+
+test('AES-256-GCM rejects a wrong encryption key', () => {
+  const cipher = encryptSecret('secret-value', key);
+  assert.throws(() => decryptSecret(cipher, Buffer.alloc(32, 8).toString('base64')));
+});
+
+test('Alfredo is detected when directly addressed in Persian or Latin text', () => {
+  assert.equal(isAddressingAlfredo({ text: 'الفردو یه نظری بده' }), true);
+  assert.equal(isAddressingAlfredo({ text: 'آلفردو، این کد چرا کار نمی‌کنه؟' }), true);
+  assert.equal(isAddressingAlfredo({ text: 'Hey Alfredo, help me' }), true);
+  assert.equal(isAddressingAlfredo({ text: 'امروز هوا خوبه' }), false);
+});
+
+test('group reply invocation only targets Alfredo and mention routes', () => {
+  assert.equal(shouldQueueGroupAI({ chat: { type: 'group' }, text: 'سلام', reply_to_message: { from: { is_bot: true, id: 777 } } }, 'my_bot', 777), true);
+  assert.equal(shouldQueueGroupAI({ chat: { type: 'group' }, text: 'سلام @my_bot' }, 'my_bot', 777), true);
+  assert.equal(shouldQueueGroupAI({ chat: { type: 'group' }, text: 'سلام', reply_to_message: { from: { is_bot: true, id: 778 } } }, 'my_bot', 777), false);
+});
+
+test('default Alfredo style is unfiltered and does not use Nazgol character modes', () => {
+  assert.equal(normalizeToneProfile('unknown'), 'unfiltered');
+  assert.equal(TONE_PROFILES.unfiltered.profanity, 5);
+  assert.match(buildPersonalityPrompt(), /Alfredo/);
+  assert.equal(Object.keys(TONE_PROFILES).some((keyName) => keyName === 'anime' || keyName === 'flirty'), false);
+});
+
+test('private and group history scopes never collide', () => {
+  assert.deepEqual(conversationScope({ type: 'private', id: 100 }, 100), { type: 'private', id: '100' });
+  assert.deepEqual(conversationScope({ type: 'group', id: -200 }, 100), { type: 'group', id: '-200' });
+});
+
+test('Alfredo name mentioned incidentally does not trigger a group response', () => {
+  assert.equal(isAddressingAlfredo({ text: 'این پروژه اسمش الفردو است و باید بررسی شود.' }), false);
+  assert.equal(isAddressingAlfredo({ text: 'من دیروز الفردو رو دیدم.' }), false);
+  assert.equal(isAddressingAlfredo({ text: 'یه سوال دارم الفردو، نظرت چیه؟' }), true);
+});
+
+
+test('direct group invocation remains direct even when spontaneous participation is enabled', () => {
+  const message = { chat: { type: 'supergroup' }, text: 'الفردو نظرت درباره این موضوع چیه؟', from: { id: 12 } };
+  assert.equal(resolveGroupInvocation({ message, botUsername: 'AlfredoBot', botId: 99, autoEnabled: true, random: () => 0 }), 'direct');
+});
+
+test('spontaneous group participation is separately classified and respects serious-topic suppression', () => {
+  const ordinary = { chat: { type: 'supergroup' }, text: 'امروز کلی اتفاق جالب افتاد و همه داشتیم با هم درباره اش حرف می زدیم', from: { id: 12 } };
+  assert.equal(resolveGroupInvocation({ message: ordinary, autoEnabled: true, random: () => 0.01 }), 'auto');
+  assert.equal(resolveGroupInvocation({ message: ordinary, autoEnabled: false, random: () => 0.01 }), null);
+  const serious = { ...ordinary, text: 'امروز خبر بدی شنیدیم و یکی از دوستان فوت کرد و همه ناراحت هستیم' };
+  assert.equal(resolveGroupInvocation({ message: serious, autoEnabled: true, random: () => 0.01 }), null);
+  const medical = { ...ordinary, text: 'یکی از بچه‌ها به خاطر بیماری سخت توی بیمارستان بستری شده' };
+  assert.equal(resolveGroupInvocation({ message: medical, autoEnabled: true, random: () => 0.01 }), null);
+});

@@ -1,0 +1,21 @@
+{
+  "name": "alfredo-ai-v2",
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "description": "A modular, multi-tenant Telegram AI assistant with scoped memory, quotas and provider key pools.",
+  "engines": { "node": ">=22.0.0" },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "migrate": "node src/database/migrate.js",
+    "test": "node --test",
+    "check": "find src tests -type f -name \"*.js\" -print0 | xargs -0 -n1 node --check && node --test"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "fastify": "^5.2.1",
+    "grammy": "^1.36.1",
+    "pg": "^8.13.3"
+  }
+}

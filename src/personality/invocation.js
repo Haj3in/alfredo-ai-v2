@@ -1,0 +1,61 @@
+const ALIASES = ['الفردو جان', 'آلفردو جان', 'الفردو', 'آلفردو', 'alfrdo', 'alfredo ai', 'alfredo'];
+
+function normalizeText(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[\u064A]/g, 'ی')
+    .replace(/[\u0643]/g, 'ک')
+    .replace(/[ًٌٍَُِّْـ]/g, '')
+    .replace(/[إأٱ]/g, 'ا')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function isNaturalVocative(text, matchIndex, matchLength) {
+  const before = text.slice(0, matchIndex).trim();
+  const after = text.slice(matchIndex + matchLength).trim();
+  if (!before) return true;
+  if (/[,،.!؟?؛:—-]\s*$/.test(text.slice(0, matchIndex))) return true;
+
+  const acceptedPrefixes = /^(?:(?:سلام|هی|خب|ببین|راستی|الو|آقا|اقا|داداش|رفیق|یه سوال دارم|یک سوال دارم|سوال دارم|یه چیزی بپرسم|میشه|می شه|می‌تونی|به نظرت|نظرت چیه|لطفا|لطفاً)\s*){1,4}$/u;
+  if (acceptedPrefixes.test(before)) return true;
+
+  const directSuffix = /^(?:جان|جون|عزیز|عزیزم|بیا|ببین|گوش کن|نظرت چیه|چی میگی|جواب بده|کمک کن|یه لحظه|یه سوال|یک سوال|چطوری|آنلاین هستی|حواست هست|؟|\?|،|,|!|\.)/u;
+  if (!before || directSuffix.test(after)) return true;
+  return false;
+}
+
+export function isAddressingAlfredo(message, botUsername = '', botId = null) {
+  const raw = message?.text || message?.caption || '';
+  const text = normalizeText(raw);
+  if (botId && String(message?.reply_to_message?.from?.id || '') === String(botId)) return true;
+  if (!text) return false;
+  const username = String(botUsername || '').replace(/^@/, '').toLowerCase();
+  if (username) {
+    const escaped = escapeRegExp(username);
+    if (new RegExp(`@${escaped}(?=$|[^a-z0-9_])`, 'i').test(text)) return true;
+  }
+  const alternatives = ALIASES.map(escapeRegExp);
+  const aliasPattern = new RegExp(`(^|[^\\p{L}\\p{N}_])(${alternatives.join('|')})(?=$|[^\\p{L}\\p{N}_])`, 'iu');
+  const match = aliasPattern.exec(text);
+  if (!match) return false;
+  const matchIndex = match.index + match[1].length;
+  return isNaturalVocative(text, matchIndex, match[2].length);
+}
+
+export function shouldQueueGroupAI(message, botUsername = '', botId = null) {
+  if (message?.chat?.type === 'private') return Boolean(message?.text || message?.caption);
+  return isAddressingAlfredo(message, botUsername, botId);
+}
+
+
+export function resolveGroupInvocation({ message, botUsername = '', botId = null, autoEnabled = false, random = Math.random } = {}) {
+  if (shouldQueueGroupAI(message, botUsername, botId)) return 'direct';
+  if (!autoEnabled) return null;
+  const text = String(message?.text || message?.caption || '').trim();
+  if (text.length < 24 || text.split(/\s+/u).length < 5 || /^\//u.test(text)) return null;
+  if (/(?:فوت(?:\s+کرد|\s+شد)?|درگذشت|از\s+دنیا\s+رفت|مرگ|تسلیت|خودکشی|خودزنی|بیمارستان|بیماری|سرطان|تصادف|خبر\s+(?:بد|ناراحت(?:کننده)?)|طلاق|اخراج|آزار|تجاوز|خشونت|سوگ|عزادار|ورشکستگی)/iu.test(text)) return null;
+  return random() < 0.07 ? 'auto' : null;
+}
