@@ -22,6 +22,8 @@ export const env = Object.freeze({
   requiredChannelId: process.env.REQUIRED_CHANNEL_ID || '',
   requiredChannelUrl: process.env.REQUIRED_CHANNEL_URL || '',
   defaultGeminiModel: process.env.DEFAULT_GEMINI_MODEL || 'gemini-3.5-flash-lite',
+  openRouterApiKey: process.env.OPENROUTER_API_KEY || '',
+  manageItApiKey: process.env.MANAGEIT_API_KEY || '',
   defaultUserDailyLimit: integer(process.env.DEFAULT_USER_DAILY_LIMIT, 30, 0, 1000000),
   defaultGroupDailyLimit: integer(process.env.DEFAULT_GROUP_DAILY_LIMIT, 250, 0, 10000000),
   defaultGlobalDailyLimit: integer(process.env.DEFAULT_GLOBAL_DAILY_LIMIT, 10000, 0, 100000000),
