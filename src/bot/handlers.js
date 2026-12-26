@@ -428,7 +428,11 @@ async function ownerGeminiModelScreen(page = 0, notice = '') {
       return [
         `${isSelected ? '⭐ ' : ''}<b>${esc(item.displayName || item.id)}</b>`,
         `<code>${esc(item.id)}</code>`,
-        `نسخه: ${esc(item.version || '—')} · ${status}`,
+        (() => {
+          const versions = [...new Set((item.variants || []).map((variant) => variant.version).filter(Boolean))];
+          const versionLabel = versions.length > 1 ? `نسخه‌ها: ${versions.slice(0, 4).join('، ')}${versions.length > 4 ? ' و…' : ''}` : `نسخه: ${versions[0] || item.version || '—'}`;
+          return `${versionLabel} · ${status}`;
+        })(),
         limits ? esc(limits) : '',
         `روش‌ها: ${esc(methods)}`,
         description ? esc(description) : ''
