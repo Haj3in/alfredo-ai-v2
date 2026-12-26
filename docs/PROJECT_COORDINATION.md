@@ -731,3 +731,15 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Database:** بدون Migration جدید؛ از جدول و کلید تنظیمات `global_settings.ai` موجود استفاده می‌شود.
 - **Deploy:** NOT DEPLOYED. Merge به main باعث Auto Deploy در Altare می‌شود؛ پیش از تأیید `/health` و تست انتخاب مدل، زنده بودن قابلیت ادعا نمی‌شود.
 - **Local sync:** پس از Merge و تنها با Working Tree تمیز: `git pull --rebase origin main`.
+
+
+## 2026-12-26T20:46:03.414Z (2026-12-26T22:46:03+02:00 Europe/Helsinki) — ChatGPT — نتیجه CI اولیه PR #5
+
+- **Status:** CI PASS on commit `cf31bc3c5bee6165ea28ddd49cebc25f383a0d86`; documentation-only follow-up now triggers a final branch check.
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/5
+- **Workflow:** GitHub Actions run `52006186836`, Node.js 24 and PostgreSQL 17 service container; `npm run check` completed successfully.
+- **Tests:** **40/40 PASS, 0 FAIL, 0 SKIPPED**. This includes the new model allow-list and precedence tests plus the existing suite.
+- **Warnings:** Existing deprecation warnings for the workflow actions' Node 20 metadata and Node's `punycode` dependency did not fail the run.
+- **Merge/Deploy:** PR #5 remains open until the latest head check completes. NOT MERGED and NOT DEPLOYED at this log entry.
+- **Next:** Confirm the final PR check, then merge and verify Altare deployment and Telegram owner-panel selection.
+- **Local sync:** Only after merge and only if the local working tree is clean: `git pull --rebase origin main`.
