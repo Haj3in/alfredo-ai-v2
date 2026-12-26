@@ -5,8 +5,7 @@ import { getAvailableCredentials, revealCredential, markCredentialSuccess, markC
 import { listSharedCandidates, reserveSharedUse } from './shared-pool.js';
 import { requestGemini } from './providers/gemini.js';
 import { getPlatformAiSettings } from './model-settings.js';
-import { modelIsListedForCredential } from './models.js';
-import { resolveGeminiModel } from './models.js';
+import { modelIsListedForCredential, resolveGeminiModel } from './models.js';
 
 async function logUsage({ requestId, userId, chatId, model, credential, source, result, status, errorCode }) {
   const keyOwnerId = credential?.owner_type === 'user' ? credential.owner_id : null;
