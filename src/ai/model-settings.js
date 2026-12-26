@@ -29,8 +29,9 @@ export async function setPlatformGeminiModel({ actorId, model }, db = pool) {
   if (!selected) throw new Error('شناسه مدل معتبر نیست.');
 
   const catalog = await getPlatformGeminiModelCatalog(db);
-  if (!catalog?.models?.some((entry) => entry.id === selected)) {
-    throw new Error('این مدل در فهرست تازه‌شده کلیدهای سیستمی پیدا نشد. اول فهرست مدل‌ها را بروزرسانی کن.');
+  const entry = catalog?.models?.find((item) => item.id === selected);
+  if (!entry || entry.selectable !== true) {
+    throw new Error('این مدل برای پاسخ‌گویی متنی Alfredo قابل انتخاب نیست.');
   }
 
   await db.query(
