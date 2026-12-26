@@ -299,7 +299,7 @@ async function ownerCommand(ctx, text) {
       await setChannelGate({ enabled: true, channelId: String(chat.id), channelUrl });
       return ctx.reply(`قفل کانال «${esc(row.title)}» فعال شد. شناسه: <code>#${row.id}</code>`, HTML);
     }
-    const changed = await setRequiredChannelEnabled(chat.id, false);
+    const changed = await setRequiredChannelEnabled(chat.id, false, channelId);
     await setChannelGate({ enabled: false, channelId: String(chat.id), channelUrl });
     return ctx.reply(changed ? 'قفل این کانال غیرفعال شد.' : 'این کانال در فهرست چندکاناله نبود؛ تنظیم قدیمی غیرفعال شد.');
   }
