@@ -296,6 +296,7 @@ async function ownerCommand(ctx, text) {
         return ctx.reply('Alfredo باید در کانال ادمین باشد و اجازه ساخت لینک دعوت داشته باشد.');
       }
       const row = await addRequiredChannel({ chatId: chat.id, title: chat.title || channelId, channelUrl });
+      await setChannelGate({ enabled: true, channelId: String(chat.id), channelUrl });
       return ctx.reply(`قفل کانال «${esc(row.title)}» فعال شد. شناسه: <code>#${row.id}</code>`, HTML);
     }
     const changed = await setRequiredChannelEnabled(chat.id, false);
