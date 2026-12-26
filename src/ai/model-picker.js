@@ -7,26 +7,8 @@ import { AI_PROVIDERS, MANAGEIT_MODELS, normalizeOpenRouterModels } from './mode
 
 export { AI_PROVIDERS, MANAGEIT_MODELS, normalizeOpenRouterModels };
 
-export const AI_PROVIDERS = Object.freeze({
-  openrouter: { label: 'OpenRouter', envKey: 'openRouterApiKey', modelSetting: 'default_openrouter_model' },
-  manageit: { label: 'ManageIt', envKey: 'manageItApiKey', modelSetting: 'default_manageit_model' },
-  gemini: { label: 'Google Gemini', envKey: null, modelSetting: 'default_gemini_model' }
-});
-
-export const MANAGEIT_MODELS = Object.freeze([
-  { id: 'manageit/auto:free', name: 'Auto Router', creator: 'ManageIt', description: 'انتخاب خودکار مدل رایگان' },
-  { id: 'manageit/lfm-3-1.7b:free', name: 'LFM3 1.7B', creator: 'Liquid AI', description: 'مدل سبک از Liquid AI' },
-  { id: 'manageit/nemotron-3-nano-omni-30b-a3b-reasoning:free', name: 'Nemotron 3 Nano Omni', creator: 'NVIDIA', description: 'مدل استدلالی' },
-  { id: 'manageit/nemotron-3-ultra-550b-a55b:free', name: 'Nemotron 3 Ultra', creator: 'NVIDIA', description: 'مدل بزرگ؛ ظرفیت رایگان متغیر است' },
-  { id: 'manageit/nemotron-3.5-lightning:free', name: 'Nemotron 3.5 Lightning', creator: 'NVIDIA', description: 'گزینه سریع برای مقایسه' },
-  { id: 'manageit/nemotron-3.5-super-vl:free', name: 'Nemotron 3.5 Super VL', creator: 'NVIDIA', description: 'مدل چندوجهی؛ در این بات ورودی متنی استفاده می‌شود' },
-  { id: 'manageit/flint-v1.1:free', name: 'Flint v1.1', creator: 'Recursive', description: 'مدل جایگزین برای آزمون' }
-]);
-
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models?output_modalities=text&sort=most-popular';
 const OPENROUTER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const OPENROUTER_CACHE_KEY = 'openrouter_model_catalog';
-const OPENROUTER_PAGE_LIMIT = 500;
 const OPENROUTER_RUNTIME_CACHE = { value: null, expiresAt: 0 };
 
 async function saveOpenRouterCatalog(catalog) {
@@ -95,7 +77,7 @@ export async function getOpenRouterModelCatalog({ forceRefresh = false, fetchImp
     const fallback = {
       source: 'openrouter-public-models',
       refreshed_at: null,
-      models: [defaultOpenRouterModel()],
+      models: normalizeOpenRouterModels([]),
       total_models: 1,
       free_chat_models: 0,
       refreshError: message
