@@ -388,6 +388,7 @@ async function ownerGeminiModelScreen(page = 0, notice = '') {
     return acc;
   }, {});
   const selected = getGeminiChatModel(selectedModel);
+  const overrideCount = keys.filter((key) => Boolean(key.model)).length;
   const refreshedAt = catalog?.refreshed_at
     ? new Date(catalog.refreshed_at).toLocaleString('fa-IR', { timeZone: 'Europe/Helsinki' })
     : 'هنوز بروزرسانی نشده';
@@ -401,6 +402,7 @@ async function ownerGeminiModelScreen(page = 0, notice = '') {
     `آخرین بروزرسانی: ${esc(refreshedAt)}`
   ];
   if (catalog) lines.push(`کلیدهای پاسخ‌گو به فهرست: ${catalog.keys_succeeded || 0} از ${catalog.keys_checked || 0}`);
+  if (overrideCount) lines.push(`مدل اختصاصی روی ${overrideCount} کلید سیستمی تنظیم شده؛ آن کلیدها از مدل اختصاصی خودشان استفاده می‌کنند.`);
   if (notice) lines.push('', notice);
   if (!keys.length) {
     lines.push('', 'هیچ کلید سیستمی ثبت نشده است. ابتدا یک کلید Gemini سیستمی اضافه کن.');
@@ -419,7 +421,7 @@ async function ownerGeminiModelScreen(page = 0, notice = '') {
       return `${selectedMark}<b>${esc(item.label)}</b> · ${item.project_count || item.credential_ids?.length || 0} پروژه\n<code>${esc(item.id)}</code>`;
     }));
   }
-  lines.push('', '<i>فهرست از API سازگار با Chat Completions گوگل گرفته می‌شود. دکمه تست یک درخواست کوتاه واقعی می‌فرستد و ممکن است مقدار کمی از سهمیه مدل مصرف کند.</i>');
+  lines.push('', '<i>انتخاب هر مدل ابتدا با یک درخواست واقعی و کوتاه آزمایش می‌شود؛ فقط در صورت موفقیت ذخیره خواهد شد. این تست مقدار کمی از سهمیه را مصرف می‌کند.</i>');
   return {
     text: lines.join('\n'),
     keyboard: ownerGeminiModelsKeyboard(models, selectedModel, page)
@@ -742,13 +744,20 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     }
     if (data.startsWith('owner:model:set:')) {
       const model = data.slice('owner:model:set:'.length);
+      const test = await testSystemGeminiModel({ actorId: ctx.from.id, model });
+      if (!test.success) {
+        return ctx.answerCallbackQuery({
+          text: `مدل ذخیره نشد: ${test.note || 'تست اتصال ناموفق بود.'}`,
+          show_alert: true
+        });
+      }
       try {
         await setPlatformGeminiModel({ actorId: ctx.from.id, model });
       } catch (error) {
         return ctx.answerCallbackQuery({ text: error.message || 'ذخیره مدل انجام نشد.', show_alert: true });
       }
       const screen = await ownerGeminiModelScreen();
-      await ctx.answerCallbackQuery({ text: 'مدل پیش‌فرض ذخیره شد ✅' }).catch(() => {});
+      await ctx.answerCallbackQuery({ text: 'تست موفق بود؛ مدل ذخیره شد ✅' }).catch(() => {});
       return ctx.editMessageText(screen.text, { ...HTML, reply_markup: screen.keyboard });
     }
     if (action === 'dashboard') return show(T.ownerDashboardText(await ownerDashboard()));
