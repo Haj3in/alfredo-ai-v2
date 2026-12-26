@@ -636,3 +636,16 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED
 - **Next:** بررسی CI، بازبینی PR، Backup دیتابیس، Merge، بررسی لاگ Migration و `/health` و تست `/start` و `/setapi`.
 - **Local sync:** پس از Merge: `git pull --rebase origin main`.
+
+
+## 2026-12-26T21:55:47+02:00 — Claude — تأیید CI برای PR #2
+
+- **Status:** APPLIED ON BRANCH; awaiting review/merge
+- **Commit/Branch:** `feat/api-quota-subscription-ui`، PR #2
+- **Files:** docs/PROJECT_COORDINATION.md
+- **Change:** ثبت نتیجه CI؛ جایگزین محدودیت «پکیج‌های موقت» در ورودی قبلی.
+- **Reason:** تست با وابستگی‌های واقعی انجام شد.
+- **Tests:** GitHub Actions، Node 24 و PostgreSQL 17 با `pg` و `grammy` واقعی: 36/36 PASS، 0 skipped. تماس زنده Telegram/Gemini، startup کامل و Webhook همچنان تست نشده‌اند.
+- **Deploy:** NOT DEPLOYED
+- **Next:** Backup، بازبینی و Merge، سپس لاگ Migration و `/health` در Altare.
+- **Local sync:** پس از Merge: `git pull --rebase origin main`.
