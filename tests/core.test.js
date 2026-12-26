@@ -69,7 +69,11 @@ test('spontaneous group participation is separately classified and respects seri
 });
 
 test('Gemini key check maps provider answers without spending generation quota', async () => {
-  const check = (status) => verifyGeminiKey('k', { fetchImpl: async (_url, options) => {\n    assert.equal(options.headers['x-goog-api-key'], 'k');\n    assert.equal(options.headers.Authorization, undefined);\n    return { ok: status === 200, status };\n  } });
+  const check = (status) => verifyGeminiKey('k', { fetchImpl: async (_url, options) => {
+    assert.equal(options.headers['x-goog-api-key'], 'k');
+    assert.equal(options.headers.Authorization, undefined);
+    return { ok: status === 200, status };
+  } });
   assert.equal(await check(200), 'valid');
   assert.equal(await check(400), 'invalid');
   assert.equal(await check(401), 'unknown'); // fresh AI Studio keys may need propagation time
