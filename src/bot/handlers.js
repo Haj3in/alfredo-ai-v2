@@ -399,7 +399,7 @@ async function ownerGeminiModelScreen() {
   } else {
     lines.push('', 'این پیش‌فرض برای کلیدهایی استفاده می‌شود که مدل اختصاصی ندارند.');
   }
-  return { text: lines.join('\\n'), keyboard: ownerGeminiModelsKeyboard(selectedModel) };
+  return { text: lines.join('\n'), keyboard: ownerGeminiModelsKeyboard(selectedModel) };
 }
 
 export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
