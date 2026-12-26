@@ -866,3 +866,17 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT MERGED / NOT DEPLOYED at this log entry. Current Altare production stays on `f8d3623` until PR #8 is merged and Altare confirms a successful new deploy.
 - **Next:** Confirm CI for the docs-cleaned PR head; merge only if green; then confirm Altare Live SHA and Telegram model picker. Add `OPENROUTER_API_KEY` and/or `MANAGEIT_API_KEY` via Altare Secrets before using those providers.
 - **Local sync:** User's local working tree is unknown; do not advise a pull until it is checked.
+
+
+## 2026-12-26T21:44:11.263Z (2026-12-26T23:44:11 EET Europe/Helsinki) — ChatGPT — ادغام PR #8، بازگردانی انتخاب‌گر مدل‌های بی‌معرفتی
+
+- **Status:** MERGED TO MAIN; Altare production deployment not yet verified.
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/8
+- **Merge commit:** `0f0868088ec051845f8e740298cb19965e151775` (squash merge).
+- **CI:** GitHub Actions run `52012933355` on code-equivalent branch commit `0dbf7e166ca258fd285b631d7c09544091712758`, Node.js 24 / PostgreSQL 17: **50/50 PASS, 0 FAIL, 0 SKIPPED**. The only commit after the tested code/docs was this coordination-log update.
+- **Delivered:** Owner-only provider selector then simple one-model-per-row list, checkmark for the saved model per provider, 8 models per page, previous/next, refresh and back to providers. Providers are OpenRouter, ManageIt and Google Gemini. OpenRouter free text-chat catalog is loaded from the legacy public models API and cached in PostgreSQL; ManageIt uses the same seven models as the legacy Bi-Marefati picker; Gemini retains Alfredo's native Models List / generateContent adapter.
+- **Runtime:** Platform provider/model selection is persisted in `global_settings.ai`; private/group Gemini key scopes stay isolated and retain priority. OpenRouter and ManageIt require Altare Secrets `OPENROUTER_API_KEY` and `MANAGEIT_API_KEY` respectively to test/run. Selection is tested before saving. No schema migration.
+- **Files:** `src/ai/model-definitions.js`, `src/ai/model-picker.js`, `src/ai/providers/openrouter.js`, `src/ai/model-settings.js`, `src/ai/orchestrator.js`, `src/config/env.js`, `src/bot/keyboards.js`, `src/bot/handlers.js`, `.env.example`, `docs/ALTARE_APP_HOSTING_FA.md`, `tests/model-picker.test.js`, this log.
+- **Deploy:** Merge to main may trigger Altare Auto Deploy. At this log entry, Altare Live SHA has not been confirmed; the user must verify a new successful deployment of commit `0f08680` (or later main commit). Do not claim Telegram UI is updated until that is confirmed.
+- **Next:** Verify Altare deployment logs; add the optional OpenRouter/ManageIt secrets directly in Altare if those providers are to be used; reopen `/owner` and test provider → model selection. No API key should be sent in chat.
+- **Local sync:** User's local working tree is unknown. Do not instruct `git pull` until local changes are checked; safe sync after a clean working tree is `git pull --rebase origin main`.
