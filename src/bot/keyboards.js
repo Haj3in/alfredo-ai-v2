@@ -58,17 +58,27 @@ export function ownerKeyboard() {
   ] };
 }
 
-export function ownerGeminiModelsKeyboard(selectedModel) {
-  const mark = (modelId) => selectedModel === modelId ? '✅ ' : '';
-  return { inline_keyboard: [
-    [
-      { text: `${mark('gemini-3.5-flash-lite')}Flash-Lite · اقتصادی`, callback_data: 'owner:model:set:gemini-3.5-flash-lite' },
-      { text: `${mark('gemini-helium')}Helium · متعادل`, callback_data: 'owner:model:set:gemini-helium' }
-    ],
-    [
-      { text: `${mark('gemini-4-neon')}Neon · استدلال قوی 💳`, callback_data: 'owner:model:set:gemini-4-neon' },
-      { text: `${mark('gemini-4-carbon')}Carbon · عمیق 💳`, callback_data: 'owner:model:set:gemini-4-carbon' }
-    ],
-    [{ text: '⬅️ برگشت به پنل مالک', callback_data: 'owner:menu' }]
-  ] };
+export function ownerGeminiModelsKeyboard(models = [], selectedModel = '', page = 0) {
+  const pageSize = 8;
+  const start = Math.max(0, Number(page) || 0);
+  const pageModels = models.slice(start, start + pageSize);
+  const rows = [];
+  for (let index = 0; index < pageModels.length; index += 2) {
+    rows.push(pageModels.slice(index, index + 2).map((model) => ({
+      text: `${selectedModel === model.id ? '✅ ' : ''}${String(model.label || model.id).slice(0, 34)}`,
+      callback_data: `owner:model:set:${model.id}`
+    })));
+  }
+  if (models.length > pageSize) {
+    const nav = [];
+    if (start > 0) nav.push({ text: '⬅️ قبلی', callback_data: `owner:models:page:${Math.max(0, start - pageSize)}` });
+    if (start + pageSize < models.length) nav.push({ text: 'بعدی ➡️', callback_data: `owner:models:page:${start + pageSize}` });
+    if (nav.length) rows.push(nav);
+  }
+  rows.push([
+    { text: '🔄 بروزرسانی فهرست', callback_data: 'owner:models:refresh' },
+    { text: '🧪 تست مدل فعال', callback_data: 'owner:model:test' }
+  ]);
+  rows.push([{ text: '⬅️ برگشت به پنل مالک', callback_data: 'owner:menu' }]);
+  return { inline_keyboard: rows };
 }
