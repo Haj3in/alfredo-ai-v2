@@ -22,7 +22,7 @@ export function parseOpenAICompatibleGeminiModels(payload) {
   const ids = rows
     .map((row) => normalizeGeminiModelId(typeof row === 'string' ? row : row?.id || row?.name))
     .filter(Boolean)
-    .filter((id) => !/(?:embedding|embed|tts|transcribe|live|nano-banana|image|video|veo|lyria|decision)/i.test(id));
+    .filter((id) => !/(?:embedding|embed|tts|transcrib|audio|speech|live|realtime|nano-banana|image|video|veo|lyria|decision)/i.test(id));
   return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
 }
 
