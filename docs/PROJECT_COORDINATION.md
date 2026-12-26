@@ -827,3 +827,14 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deployment:** Merge to main may trigger Altare Auto Deploy. `https://alfredo-ai.go.altare.global/health` could not be verified using the available request client. Do not claim production health or Telegram live state until owner confirms deployment and actual Telegram refresh/test.
 - **Next:** After Altare deploy, Telegram `/owner` → «مدل هوش مصنوعی» → «بروزرسانی فهرست کامل». Confirm total count / chat count, select a text model (real test before save), then check normal private reply and group invocation. Keep other model families visible but locked for text chat.
 - **Local sync:** User should only run `git pull --rebase origin main` after confirming the local working tree is clean.
+
+## 2026-12-26T21:34:22.893Z (2026-12-26T23:34:22 EET Europe/Helsinki) — ChatGPT — بازگردانی تجربهٔ انتخاب ارائه‌دهنده و فهرست مدل‌ها از بی‌معرفتی
+
+- **Status:** WORK IN PROGRESS on branch `fix/restore-provider-model-picker`; no production change yet.
+- **Reason / product decision:** The owner explicitly superseded the earlier Gemini-only model-selection decision. The current live owner screen is not useful when Gemini catalog discovery fails and does not match the simple provider → paginated model list → select-one flow in the earlier `Haj3in/bi-marefati-worker` project.
+- **Source reference:** `bi-marefati-stage35.mjs` in the old repository. The reference picker used an OpenRouter text/free model catalog, a small ManageIt list, a Gemini model catalog, one selectable model per row, an active checkmark, 8-item pagination, refresh and back navigation.
+- **Planned implementation:** Restore the simple owner-only provider/model picker in Alfredo; keep the already-tested native Gemini API, add OpenRouter and ManageIt adapters with optional platform secrets, test a chosen model before saving, and preserve existing scoped Gemini credentials as scoped overrides. Do not copy Cloudflare KV/Worker-specific storage or group ownership mechanics into PostgreSQL Alfredo.
+- **Branch base:** current `main` at deployment head `f8d36236cf309a5e2e26fc4d1445110c65a00d75`.
+- **Next:** Implement provider catalog, provider-aware settings/orchestration, concise picker UI, Altare environment documentation and tests; run `npm run check` / CI before opening and merging a PR.
+- **Deploy:** NOT DEPLOYED. Altare's currently confirmed live version remains `f8d3623` until a reviewed code change is merged and a new successful deployment is confirmed.
+- **Local sync:** No local-tree status is known. Do not ask the user to pull until local changes are checked.
