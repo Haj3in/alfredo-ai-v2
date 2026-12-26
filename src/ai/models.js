@@ -65,6 +65,7 @@ export function parseGeminiNativeModelList(payload) {
   }
 
   return [...byId.values()].sort((a, b) =>
+    Number(b.selectable) - Number(a.selectable) ||
     a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)
   );
 }
