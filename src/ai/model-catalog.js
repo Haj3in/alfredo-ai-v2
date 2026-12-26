@@ -180,7 +180,6 @@ export async function testSystemGeminiModel({ actorId, model }) {
     return { success: false, note: 'این مدل برای generateContent مناسب نیست یا در فهرست کلیدهای سیستمی وجود ندارد.' };
   }
 
-  const ids = (catalog?.by_credential_id?.[String(selected)] || []);
   // The cache is indexed credential -> model IDs; derive matching keys from it.
   const credentialIds = Object.entries(catalog?.by_credential_id || {})
     .filter(([, modelIds]) => Array.isArray(modelIds) && modelIds.includes(selected))
