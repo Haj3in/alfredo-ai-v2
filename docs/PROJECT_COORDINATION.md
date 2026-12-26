@@ -804,3 +804,14 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Database:** No migration. Reuses `global_settings.ai.model_catalog`, `default_gemini_model`, `api_credentials`, and `ai_usage`.
 - **Deploy:** NOT DEPLOYED. Must pass Node.js 24/PostgreSQL 17 CI, merge, then verify Altare and Telegram with an active system key.
 - **Local sync:** After merge only, and only if the local working tree is clean: `git pull --rebase origin main`.
+
+## 2026-12-26T21:13:01.624Z (2026-12-26T23:13:01+02:00 Europe/Helsinki) — ChatGPT — نتیجه CI نهایی کاتالوگ بومی Gemini
+
+- **Status:** Source implementation passed CI on current tested head `59278b5bd6ba1f06522fd4df9cbf7b1143abef2e`; docs-only follow-up will be checked separately.
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/7
+- **Workflow:** GitHub Actions run `52009319935`, Node.js 24 and PostgreSQL 17 service; `npm run check` completed successfully.
+- **Tests:** **45/45 PASS, 0 FAIL, 0 SKIPPED**. Covers native generateContent request conversion, native Models List pagination, complete model metadata and version deduplication, and per-key selectable model capabilities.
+- **Latest refinements on tested head:** selectable text models sort first; aliases show all known model versions; per-credential model mapping only includes models whose supportedGenerationMethods includes `generateContent`.
+- **Merge/deploy:** PR #7 remains open as of this log entry; not deployed to Altare yet.
+- **Next:** Verify final docs-only CI, merge PR #7, then verify runtime health and Telegram owner model catalog. Do not treat GitHub merge as proof of production deployment.
+- **Local sync:** After merge only and only if local working tree is clean: `git pull --rebase origin main`.
