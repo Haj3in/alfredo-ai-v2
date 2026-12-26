@@ -582,3 +582,17 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** PLATFORM DEPLOY REPORTED SUCCESS; APPLICATION PROCESS EXITED WITH CODE 1 — NOT HEALTHY / NOT PRODUCTION.
 - **Next:** ساخت PostgreSQL، اتصال آن به App، ثبت Secrets و PUBLIC_BASE_URL، سپس بررسی /health.
 - **Local sync:** بله؛ این مستند از GitHub به‌روزرسانی شد. پیش از تغییر محلی بعدی، در صورت تمیزبودن Working Tree، git pull --rebase origin main اجرا شود.
+
+
+## 2026-12-26T20:55:10+02:00 — ChatGPT — رفع تداخل sslmode در اتصال PostgreSQL Altare
+
+- **Status:** APPLIED ON BRANCH; awaiting review/merge
+- **Commit/Branch:** branch `fix/altare-postgres-tls`; current branch head before this log update: `88d672c415c3bdfb30afccd059eaccfb3e6c60d6`
+- **Files:** `src/database/connection-config.js`, `src/database/pool.js`, `tests/database-connection-config.test.js`, `docs/PROJECT_COORDINATION.md`
+- **Change:** افزودن سازنده تنظیمات اتصال PostgreSQL که پارامترهای SSL موجود در URL را پیش از تحویل به node-postgres حذف می‌کند تا `sslmode=require` نتواند SSL object صریح را بازنویسی کند. TLS همچنان فعال می‌ماند؛ در حالت Altare require از تنظیم مستندشده `rejectUnauthorized:false` استفاده می‌شود. برای اعتبارسنجی سخت‌گیرانه، متغیر اختیاری `DATABASE_CA_CERT` با گواهی PEM پشتیبانی شده و در حالت `verify-ca/verify-full` بدون CA برنامه fail-closed می‌شود.
+- **Reason:** Altare در `DATABASE_URL` پارامتر `sslmode=require` و در `PGSSLMODE` مقدار `require` قرار می‌دهد. مستند node-postgres صراحتاً می‌گوید SSL پارامترهای Connection String، شیء `ssl` تنظیم‌شده در کد را جایگزین می‌کنند؛ به همین دلیل تنظیم قبلی `rejectUnauthorized:false` عملاً اعمال نمی‌شد و خطای `DEPTH_ZERO_SELF_SIGNED_CERT` رخ می‌داد. Altare برای اتصال معمول Node.js، TLS با `rejectUnauthorized:false` را مستند کرده است.
+- **Tests:** شش تست مستقل برای حذف sslmode و حفظ TLS، فعال‌سازی TLS از URL، استفاده از CA و اعتبارسنجی سخت‌گیرانه، fail-closed بودن verify-full بدون CA، حالت disable و URL نامعتبر اجرا شدند؛ 6/6 PASS در Node.js. تست Integration با PostgreSQL واقعی هنوز اجرا نشده است.
+- **Deploy:** NOT DEPLOYED — تغییرات روی شاخه رفع اشکال هستند؛ پس از Merge به main، Altare باید Deploy جدید را اجرا کند.
+- **Next:** بازبینی و Merge درخواست Pull، سپس Deploy خودکار Altare و بررسی اجرای Migration و پاسخ `/health`.
+- **Local sync:** بله؛ پس از Merge، کاربر باید `git pull --rebase origin main` اجرا کند.
+- **References:** [Altare PostgreSQL TLS docs](https://docs.altare.gg/databases/postgres)؛ [node-postgres SSL docs](https://github.com/brianc/node-postgres/blob/master/docs/pages/features/ssl.mdx).
