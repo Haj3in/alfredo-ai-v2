@@ -384,7 +384,7 @@ async function ownerAiProvidersScreen(notice = '') {
     '',
     'سرویسی را انتخاب کن تا فهرست مدل‌هایش را ببینی.'
   ];
-  if (notice) lines.push('', notice);
+  if (notice) lines.push('', esc(notice));
   return { text: lines.join('\n'), keyboard: ownerAiProvidersKeyboard(selection.provider) };
 }
 
