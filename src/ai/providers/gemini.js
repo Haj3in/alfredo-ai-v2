@@ -11,7 +11,7 @@ const MODELS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/openai
 export async function verifyGeminiKey(apiKey, { timeoutMs = 10000, fetchImpl = fetch } = {}) {
   try {
     const response = await fetchImpl(MODELS_ENDPOINT, {
-      headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(timeoutMs)
+      headers: { 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(timeoutMs)
     });
     if (response.ok) return 'valid';
     return [400, 401, 403].includes(response.status) ? 'invalid' : 'unknown';
