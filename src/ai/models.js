@@ -12,22 +12,65 @@ const DISPLAY_NAMES = Object.freeze({
 
 export function normalizeGeminiModelId(value) {
   const id = String(value || '').trim().replace(/^models\//i, '');
-  return /^gemini-[a-z0-9][a-z0-9._-]{0,40}$/i.test(id) ? id : null;
+  return /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(id) ? id : null;
 }
 
-export function parseOpenAICompatibleGeminiModels(payload) {
-  const rows = Array.isArray(payload?.data)
-    ? payload.data
-    : Array.isArray(payload?.models) ? payload.models : [];
-  const ids = rows
-    .map((row) => normalizeGeminiModelId(typeof row === 'string' ? row : row?.id || row?.name))
-    .filter(Boolean)
-    .filter((id) => !/(?:embedding|embed|tts|transcrib|audio|speech|live|realtime|nano-banana|image|video|veo|lyria|decision)/i.test(id));
-  return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
+export function parseGeminiNativeModelList(payload) {
+  const rows = Array.isArray(payload?.models) ? payload.models : [];
+  const byId = new Map();
+
+  for (const row of rows) {
+    const id = normalizeGeminiModelId(row?.baseModelId || row?.name);
+    if (!id) continue;
+
+    const methods = Array.isArray(row.supportedGenerationMethods)
+      ? [...new Set(row.supportedGenerationMethods.map(String))]
+      : [];
+    const existing = byId.get(id);
+    const variant = {
+      name: String(row.name || ''),
+      version: String(row.version || '')
+    };
+
+    if (existing) {
+      if (variant.name && !existing.variants.some((item) => item.name === variant.name)) {
+        existing.variants.push(variant);
+      }
+      existing.supportedGenerationMethods = [...new Set([
+        ...existing.supportedGenerationMethods,
+        ...methods
+      ])];
+      existing.selectable = existing.supportedGenerationMethods.includes('generateContent');
+      if (!existing.description && row.description) existing.description = String(row.description);
+      if (!existing.displayName && row.displayName) existing.displayName = String(row.displayName);
+      continue;
+    }
+
+    byId.set(id, {
+      id,
+      name: String(row.name || `models/${id}`),
+      baseModelId: id,
+      displayName: String(row.displayName || DISPLAY_NAMES[id] || humanizeModelId(id)),
+      description: String(row.description || ''),
+      version: String(row.version || ''),
+      inputTokenLimit: Number.isFinite(Number(row.inputTokenLimit)) ? Number(row.inputTokenLimit) : null,
+      outputTokenLimit: Number.isFinite(Number(row.outputTokenLimit)) ? Number(row.outputTokenLimit) : null,
+      supportedGenerationMethods: methods,
+      supportsThinking: Boolean(row.thinking),
+      selectable: methods.includes('generateContent'),
+      variants: [variant],
+      credential_ids: [],
+      project_count: 0
+    });
+  }
+
+  return [...byId.values()].sort((a, b) =>
+    a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)
+  );
 }
 
 function humanizeModelId(id) {
-  return id.replace(/^gemini-/i, 'Gemini ')
+  return String(id || '').replace(/^gemini-/i, 'Gemini ')
     .split(/[-_.]+/u)
     .map((part) => /^\d/.test(part) ? part : part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
