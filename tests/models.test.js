@@ -16,6 +16,8 @@ test('Gemini model catalog normalizes live OpenAI-compatible model IDs', () => {
       { id: 'gemini-3.8-flash' },
       { id: 'text-embedding-004' },
       { id: 'gemini-live-1' },
+      { id: 'gemini-native-audio-preview' },
+      { id: 'gemini-2.5-flash-preview-tts' },
       { id: 'gemini-helium' }
     ]
   }), ['gemini-3.8-flash', 'gemini-4-carbon', 'gemini-helium']);
