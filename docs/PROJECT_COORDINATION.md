@@ -596,3 +596,16 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Next:** بازبینی و Merge درخواست Pull، سپس Deploy خودکار Altare و بررسی اجرای Migration و پاسخ `/health`.
 - **Local sync:** بله؛ پس از Merge، کاربر باید `git pull --rebase origin main` اجرا کند.
 - **References:** [Altare PostgreSQL TLS docs](https://docs.altare.gg/databases/postgres)؛ [node-postgres SSL docs](https://github.com/brianc/node-postgres/blob/master/docs/pages/features/ssl.mdx).
+
+
+## 2026-12-26T20:56:30+02:00 — ChatGPT — ادغام اصلاح TLS به شاخه اصلی
+
+- **Status:** APPLIED
+- **Commit/Branch:** Merge commit `2e628303907aa9064b815ba48e1439fa57a522a4`؛ PR #1 با وضعیت Merged؛ شاخه مقصد `main`.
+- **Files:** همان چهار فایل ثبت‌شده در ورودی قبلی: `src/database/connection-config.js`، `src/database/pool.js`، `tests/database-connection-config.test.js` و `docs/PROJECT_COORDINATION.md`.
+- **Change:** اصلاح TLS از طریق PR شماره ۱ در main ادغام شد. این ورودی، وضعیت Deploy و Next قبلی را به‌روزرسانی می‌کند؛ ورودی پیشین به‌صورت تاریخی دست‌نخورده باقی مانده است.
+- **Reason:** تأیید منبع حقیقت پس از Merge و جلوگیری از باقی‌ماندن وضعیت «منتظر Merge» به‌عنوان وضعیت جاری.
+- **Tests:** تست‌های متمرکز تنظیم اتصال PostgreSQL: 6/6 PASS؛ اجرای کامل `npm run check` پس از Merge باید در Altare بررسی شود. تست PostgreSQL زنده هنوز انجام نشده است.
+- **Deploy:** انتظار می‌رود Auto Deploy شاخه main اجرا شود؛ هنوز لاگ Deploy پس از Merge مشاهده نشده و وضعیت سلامت App تأیید نشده است.
+- **Next:** کاربر در Altare → Logs، Deploy جدید با commit `2e62830` را بررسی کند. در صورت موفقیت Migration، مسیر `/health` باید `status: ok` و `database: connected` برگرداند.
+- **Local sync:** بله؛ پس از اطمینان از تمیزبودن Working Tree، کاربر باید `git pull --rebase origin main` اجرا کند.
