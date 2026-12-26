@@ -77,7 +77,7 @@ export async function refreshSystemGeminiModelCatalog({ actorId } = {}) {
 
   for (const result of successful) {
     const credentialId = String(result.credential.id);
-    byCredentialId[credentialId] = result.models.map((model) => model.id);
+    byCredentialId[credentialId] = result.models.filter((model) => model.selectable).map((model) => model.id);
     for (const model of result.models) {
       const existing = modelsById.get(model.id);
       if (!existing) {
