@@ -1,0 +1,556 @@
+# Alfredo AI V2 — سند مرجع پروژه و هماهنگی توسعه
+
+> **این فایل مرجع مشترک و زنده پروژه است.** هر توسعه‌دهنده یا دستیار هوش مصنوعی (از جمله ChatGPT و Claude) باید قبل از تغییر کد این سند را بخواند و پس از هر تغییر واقعاً اعمال‌شده، یک گزارش زمان‌دار به انتهای همین فایل اضافه کند. این سند جایگزین README، راهنمای نصب یا تست‌ها نیست؛ مرجع تصمیم‌ها، وضعیت واقعی، تحویل کار و هماهنگی بین عامل‌هاست.
+
+- **محصول:** Alfredo AI V2
+- **وضعیت:** Alpha 1 — در حال راه‌اندازی؛ برای انتشار عمومی آماده اعلام نشده است.
+- **مخزن:** [Haj3in/alfredo-ai-v2](https://github.com/Haj3in/alfredo-ai-v2)
+- **شاخه فعال:** main
+- **Visibility مخزن:** Private
+- **Runtime هدف:** Node.js 24 روی Altare App Hosting
+- **دیتابیس اصلی:** PostgreSQL مدیریت‌شده
+- **منطقه زمانی مرجع عملیات و گزارش‌ها:** Europe/Helsinki؛ تاریخ‌ها با ISO-8601 و offset ثبت شوند.
+- **منبع حقیقت کد:** آخرین commit شاخه main در GitHub؛ نه ZIP قدیمی، اسکرین‌شات یا حافظه مکالمه.
+
+---
+
+## 1. هدف و هویت محصول
+
+Alfredo AI V2 یک دستیار هوشمند تلگرام برای استفاده عمومی و چندکاربره است. همه کاربران از یک بات استفاده می‌کنند، اما حساب، تنظیمات، حافظه، تاریخچه، سهمیه و اعتبارنامه‌های API آن‌ها باید مستقل بماند. گروه‌ها نیز به‌عنوان فضای مستقل (tenant scope) مدیریت می‌شوند.
+
+Alfredo باید دو ویژگی را هم‌زمان حفظ کند:
+
+1. **شخصیت بی‌معرفتی:** فارسی محاوره‌ای، خودمانی، شوخ، پررو و در پروفایل پیش‌فرض بی‌ادب/افسارگسیخته؛ استفاده از فحش و کل‌کل متناسب با موقعیت، نه مکانیکی و در هر پیام.
+2. **دستیار مفید و دقیق:** توانایی پاسخ‌گویی عمومی، فنی، درسی، تحلیلی، برنامه‌نویسی و سایر کارهای متنی. در سؤال جدی یا حساس، دقت و فایده بر شوخی مقدم است.
+
+شخصیت‌های نمایشی نازگل (مانند مود انیمه‌ای یا دلبر) منتقل نمی‌شوند. از نازگل، معماری ماژولار حافظه، جداسازی Scope، تاریخچه، کنترل داده و الگوهای مصرف بهینه الهام گرفته شده است. از بی‌معرفتی، شخصیت، ادبیات، تشخیص حضور در مکالمه و قابلیت‌های گروهی منتقل می‌شوند.
+
+### اصول غیرقابل مذاکره
+
+- هیچ اطلاعات خصوصی کاربر A نباید در پاسخ به کاربر B یا در prompt گروه دیده شود.
+- کلید شخصی یک کاربر هرگز نباید برای درخواست سایر اعضای گروه مصرف شود.
+- کلید اختصاصی گروه فقط برای درخواست‌های همان گروه است.
+- مالک اصلی پلتفرم فقط شناسه عددی BOT_OWNER_ID در محیط امن سرور است؛ هیچ دستور تلگرامی نباید بتواند مالک پلتفرم را عوض کند.
+- سهمیه قبل از تماس AI، اتمیک و در دیتابیس رزرو می‌شود.
+- چند API Key از یک پروژه Gemini ظرفیت مستقل ایجاد نمی‌کنند؛ cooldown باید در سطح پروژه باشد.
+- Secret، Token، رمز دیتابیس، کلید رمزنگاری و محتوای محرمانه هرگز وارد GitHub، این سند، لاگ یا پیام گروه نمی‌شوند.
+- قابلیت‌های تبلیغاتی باید با برچسب روشن «تبلیغ» نمایش داده شوند و امکان opt-out طبق تنظیم کاربر رعایت شود.
+- موفقیت تست واحد، معادل تست Integration یا تأیید آمادگی Production نیست.
+
+---
+
+## 2. نقشه معماری فعلی
+
+### فناوری‌ها
+
+| لایه | انتخاب فعلی |
+|---|---|
+| Runtime | Node.js (هدف استقرار: 24؛ حداقل درج‌شده در package: 22) |
+| Telegram | grammY |
+| HTTP/Webhook | Fastify 5 |
+| Database driver | node-postgres / pg |
+| Database | PostgreSQL |
+| Package type | ES Modules |
+| Tests | Node.js built-in test runner |
+| Deployment هدف | Altare App Hosting |
+| روش جایگزین استقرار | Docker Compose روی VPS لینوکسی مستقل |
+| Queue | جدول Job در PostgreSQL و Worker داخل برنامه |
+| Reverse proxy برای VPS مستقل | Caddy |
+| Encryption | AES-256-GCM برای اعتبارنامه‌های ذخیره‌شده |
+
+### جریان اصلی پیام
+
+1. تلگرام Update را به مسیر POST /telegram می‌فرستد.
+2. هدر X-Telegram-Bot-Api-Secret-Token با TELEGRAM_WEBHOOK_SECRET بررسی می‌شود.
+3. update_id در جدول processed_updates ثبت و از پردازش تکراری جلوگیری می‌شود.
+4. کاربر، وضعیت مسدودی، نوع گفتگو و مجوزها بررسی می‌شوند.
+5. در پی‌وی قفل عضویت کانال اعمال می‌شود (مالک پلتفرم مستثنا است).
+6. در گروه، گروه باید با /bind متصل و AI گروه فعال باشد.
+7. Reply به پیام خود Alfredo، Mention یا خطاب طبیعی به نام/نام مستعار Alfredo تشخیص داده می‌شود.
+8. مشارکت خودجوش، در صورت فعال بودن، با احتمال پایه، سقف روزانه، cooldown و امکان سکوت مدل کنترل می‌شود.
+9. Context از تاریخچه و حافظه همان Scope بارگذاری می‌شود.
+10. سهمیه روزانه و RPM در Scopeهای مرتبط رزرو می‌شود.
+11. Orchestrator کلید شخصی/گروهی و سپس منابع اشتراکی مجاز را طبق سیاست انتخاب می‌کند؛ زنجیره Gemini و سپس OpenRouter می‌تواند استفاده شود.
+12. توکن مصرف‌شده یا برآورد محافظه‌کارانه ثبت و رزرو سهمیه نهایی/آزاد می‌شود.
+13. پاسخ ارسال و تاریخچه ذخیره می‌شود؛ تبلیغ فقط مطابق سیاست فعال و فرکانس کمپین بررسی می‌شود.
+
+**نکته عملیاتی برای بازبینی:** در src/index.js، اگر bot.handleUpdate پس از ثبت dedup marker خطا بدهد، برنامه خطا را log کرده و به تلگرام HTTP 200 برمی‌گرداند تا side effect تکراری رخ ندهد. پیش از Production باید روشن شود کدام خطاها باید به Queue قابل بازیابی منتقل شوند و کدام‌ها با همین رفتار acknowledge شوند؛ از دست‌رفتن بی‌صدای Update قابل قبول نیست.
+
+### ساختار فایل‌ها
+
+| مسیر | مسئولیت |
+|---|---|
+| src/index.js | Bootstrap، migration، ثبت فرمان‌ها، health، webhook، شروع Queue Worker و shutdown |
+| src/config/env.js | خواندن و اعتبارسنجی Environment Variables |
+| src/bot/handlers.js | فرمان‌ها، onboarding، تنظیمات، پاسخ AI و کنترل گروه |
+| src/bot/keyboards.js | منوها و Inline Keyboardهای تلگرام |
+| src/bot/channel-gate.js | بررسی عضویت اجباری کانال |
+| src/auth/roles.js | تشخیص Platform Owner و نقش‌ها |
+| src/database/pool.js | PostgreSQL Pool و تراکنش‌ها |
+| src/database/migrate.js | اجرای Migrationهای شماره‌دار |
+| src/database/repository.js | عملیات داده پایه |
+| migrations/001_initial_schema.sql | Schema اولیه کاربران، گروه‌ها، حافظه، سهمیه، کلیدها، صف و تبلیغات |
+| src/memory/scopes.js | تعیین Scope خصوصی/گروهی |
+| src/memory/repository.js | ذخیره/بازیابی تاریخچه و حافظه |
+| src/memory/context.js | ساخت Context برای مدل |
+| src/memory/extractor.js | استخراج اطلاعات قابل ثبت در حافظه |
+| src/personality/profiles.js | پروفایل‌های لحن Alfredo |
+| src/personality/invocation.js | تشخیص خطاب طبیعی، نام، Mention و Reply |
+| src/ai/orchestrator.js | انتخاب Provider و مدیریت زنجیره درخواست |
+| src/ai/key-pool.js | انتخاب، چرخش و cooldown اعتبارنامه‌ها |
+| src/ai/crypto.js | رمزنگاری و رمزگشایی API Keyها |
+| src/ai/providers/gemini.js | Adapter مربوط به Gemini |
+| src/ai/providers/openrouter.js | Adapter مربوط به OpenRouter |
+| src/ai/providers/chat-completions.js | منطق مشترک Chat Completions |
+| src/quotas/manager.js | رزرو، نهایی‌سازی، آزادسازی و مشاهده سهمیه |
+| src/queue/repository.js | درج و claim کردن Jobها |
+| src/queue/worker.js | اجرای AI Job و Broadcast Job |
+| src/admin/owner-service.js | عملیات مدیریتی مالک |
+| src/ads/service.js | انتخاب تبلیغ و ثبت impression |
+| tests/core.test.js | تست‌های واحد پایه |
+| docs/INSTALL_FA.md | نصب روی VPS مستقل با Docker |
+| docs/ALTARE_APP_HOSTING_FA.md | نصب روی Altare App Hosting |
+| docs/ARCHITECTURE_FA.md | توضیح معماری |
+| docs/STATUS_FA.md | وضعیت Alpha و محدودیت‌ها |
+| docs/PROJECT_COORDINATION.md | همین مرجع هماهنگی عامل‌ها و Change Log زمان‌دار |
+
+---
+
+## 3. نقش‌ها و مدل چندکاربره
+
+- **Platform Owner:** شخصی که شناسه عددی او فقط از BOT_OWNER_ID خوانده می‌شود. مدیریت کل پلتفرم، کاربران، گروه‌ها، API Pool، سهمیه سراسری، قفل کانال، Broadcast و تبلیغات در اختیار اوست.
+- **User:** هر کسی که در پی‌وی /start می‌زند؛ تنظیمات، حافظه، تاریخچه، سهمیه و API شخصی مستقل دارد.
+- **Group Owner:** ادمین تلگرام که /bind را اجرا کرده و مالک تنظیمات فضای گروه می‌شود.
+- **Group Admin / Bot Manager:** نقش‌های مدیریتی محدود در همان گروه؛ نباید به اختیار Platform Owner دسترسی پیدا کنند.
+
+هیچ کاربری صرفاً با اجرای /start، مالک بات یا مدیر پلتفرم نمی‌شود.
+
+---
+
+## 4. حافظه و حریم خصوصی
+
+### Scopeها
+
+- پی‌وی: scope_type=private و scope_id=telegram_user_id.
+- گروه: scope_type=group و scope_id=telegram_chat_id.
+
+حافظه خصوصی هیچ عضوی نباید وارد prompt گروه شود. حافظه گروه فقط شامل اطلاعات مجاز و مختص همان گروه است؛ اطلاعات خصوصی یک عضو نباید به حافظه مشترک منتقل شود.
+
+### سیاست فعلی حافظه
+
+- تا ۱۲ ردیف پیام اخیر (۶ رفت‌وبرگشت user/assistant) در هر درخواست خوانده می‌شود.
+- پس از بیش از ۳۰ ردیف، پیام‌های قدیمی‌تر به خلاصه Extractive با سقف ۱۸۰۰ کاراکتر فشرده می‌شوند و ۱۲ ردیف اخیر باقی می‌مانند.
+- حافظه پایدار هر Scope حداکثر ۲۰ مورد نگه می‌دارد؛ در Context حداکثر ۱۲ مورد خوانده می‌شود.
+- اطلاعات مشکوک به رمز، Token، API Key، CVV، کد ملی، اطلاعات پزشکی یا نشانی دقیق باید رد شوند.
+- گروه در حافظه مستقل می‌ماند؛ یادداشت خصوصی یک عضو به گروه نشت نمی‌کند.
+- فرمان‌های فعلی مرتبط: /memory، /remember، /forget، /clearhistory، /privacy، /deleteaccount.
+
+### KV و D1
+
+نسخه V2 روی VPS اجرا می‌شود؛ بنابراین Cloudflare KV و D1 در Runtime این نسخه استفاده نمی‌شوند. مسئولیت داده پایدار، query، index، history، summary، quota، credential، queue و analytics به PostgreSQL منتقل شده است. این به معنی انتقال خودکار داده زنده Worker قدیمی یا حافظه نازگل نیست؛ هر مهاجرت داده باید جدا، مجاز، آزمایش‌شده و قابل بازگشت باشد.
+
+---
+
+## 5. شخصیت و تشخیص خطاب
+
+پنج پروفایل فعلی:
+
+1. polite — مؤدب
+2. casual — خودمانی
+3. playful — شوخ و پررو
+4. rude — بی‌ادب و رک
+5. unfiltered — بی‌ادب افسارگسیخته (پیش‌فرض)
+
+هر پروفایل شدت فحاشی، عامیانه‌گویی و کل‌کل را کنترل می‌کند. در سؤال فنی، علمی، حساس یا ناراحت‌کننده، پاسخ مفید و دقیق بر فحش و شوخی اولویت دارد. توهین علیه گروه‌های هویتی و آزار هدفمند مجاز نیست.
+
+خطاب مستقیم باید از این نشانه‌ها تشخیص داده شود:
+- Reply به پیام خود Alfredo؛
+- Mention تلگرام؛
+- اسم Alfredo و نام‌های جایگزین با ساختار خطاب طبیعی فارسی یا انگلیسی؛
+- عبارت‌های صدا زدن/درخواست نظر یا سؤال که به‌طور طبیعی خطاب به بات هستند.
+
+ذکر اتفاقی نام Alfredo نباید به‌تنهایی پاسخ تولید کند. مشارکت خودجوش مسیر جداگانه است و نباید با پاسخ مستقیم اشتباه شود.
+
+مقادیر پایه مشارکت خودجوش در Alpha: احتمال نمونه‌گیری ۷٪، حداکثر ۱۰ تلاش در روز برای هر گروه و cooldown حدود ۱۸۰ ثانیه؛ گروه باید opt-in کند. مدل می‌تواند با [[NO_REPLY]] سکوت را انتخاب کند. برای دریافت همه پیام‌های عادی گروه، تنظیم Privacy Mode در BotFather و دسترسی‌های لازم باید بررسی شود.
+
+---
+
+## 6. AI Providerها و کلیدها
+
+### Gemini Key Pool
+
+- کلید سیستمی توسط Platform Owner اضافه می‌شود.
+- برای هر کلید Gemini باید Google Project ID / project_ref واقعی ثبت شود.
+- چند کلید از یک پروژه، چند سهمیه مستقل نیستند؛ همه کلیدهای همان پروژه cooldown مشترک می‌گیرند.
+- پس از HTTP 429، تمام کلیدهای ثبت‌شده همان پروژه تا پایان cooldown از انتخاب خارج می‌شوند.
+- پس از پایان cooldown، کلید دوباره قابل استفاده است.
+- خطاهای احراز هویت باید کلید معیوب را از انتخاب خارج کنند.
+- کلیدهای پلتفرم در جدول api_credentials با owner scope سیستم ثبت می‌شوند؛ سقف فعلی درج‌شده در سرویس مالک ۱۰۰ کلید Gemini سیستمی است.
+
+### BYOK — کلید شخصی کاربر و گروه
+
+- کاربر می‌تواند کلید Gemini یا OpenRouter خود را اضافه و حذف کند.
+- کلید خصوصی فقط برای درخواست خصوصی همان کاربر مجاز است.
+- کلید گروه فقط برای درخواست همان گروه مجاز است.
+- کلیدها با AES-256-GCM رمزنگاری می‌شوند.
+- حداکثر ۵ کلید برای هر Provider در هر Scope کاربر/گروه تعریف شده است.
+- کلید کامل نباید دوباره به کاربر نمایش داده شود و نباید در log ثبت شود.
+
+### ترتیب انتخاب
+
+اعتبارنامه اختصاصی مجاز همان Scope باید قبل از منابع مشترک امتحان شود. برای گروه، کلید شخصی عضو به‌هیچ‌وجه مجاز نیست. پس از شکست مسیرهای Gemini، OpenRouter طبق سیاست scope (کلید همان Scope و سپس fallback مجاز پلتفرم) می‌تواند امتحان شود.
+
+### دستورات مرتبط
+
+- مالک: /geminikey add PROJECT_ID API_KEY [MODEL]، /geminikey list، /geminikey remove ID.
+- کاربر: /setapikey، /setopenrouter، /mykeys، /delapikey.
+- گروه: /setgroupapikey، /groupkeys، /delgroupkey.
+
+هرگز کلید واقعی را در این سند، README، GitHub Issue، لاگ یا چت عمومی کپی نکن.
+
+---
+
+## 7. سهمیه و هزینه
+
+Scopeهای سهمیه:
+
+- global/platform: کل پلتفرم.
+- user/<telegram_id>: کاربر مستقل.
+- group/<chat_id>: کل گروه.
+- member_group/<chat_id>:<user_id>: عضو مشخص در گروه.
+
+محدودیت‌ها شامل درخواست روزانه، Token روزانه و RPM (درخواست در دقیقه) است. رزرو باید در تراکنش PostgreSQL انجام شود تا درخواست‌های موازی سهمیه را دور نزنند؛ رزرو بعد از پاسخ موفق commit و در شکست Provider release می‌شود. درخواست واحدی که چند Provider را امتحان می‌کند یک درخواست کاربر باقی می‌ماند، هرچند تلاش‌های Provider جداگانه برای گزارش ثبت می‌شوند.
+
+Defaults نمونه فعلی از Environment:
+- user daily: ۳۰
+- group daily: ۲۵۰
+- global daily: ۱۰٬۰۰۰
+- member-in-group daily: ۵۰
+- user RPM: ۸
+- group RPM: ۲۴
+- member-in-group RPM: ۵
+- global RPM: ۱۲۰
+- AI output tokens: ۷۰۰
+- queue concurrency: ۴
+- pending queue cap per scope: ۵
+
+این‌ها مقادیر اولیه هستند و Platform Owner باید بتواند برای Scopeها policy جدا تعیین کند. **محدودیت Token-per-minute و Circuit Breakerهای Provider-specific از موارد توسعه باز هستند.**
+
+---
+
+## 8. قابلیت‌های عمومی و ابزارهای درآمدزایی
+
+### قفل کانال
+
+- قفل عضویت برای استفاده خصوصی اعمال می‌شود؛ Platform Owner مستثنا است.
+- برای فعال‌کردن، Alfredo باید در کانال اجباری دست‌کم ادمین باشد و بتواند عضویت کاربر را بررسی کند.
+- تنظیم از طریق پنل/دستور مالک انجام می‌شود.
+- قفل کانال نباید باعث قفل اشتباه دسترسی گروهی شود؛ گروه طبق bind و تنظیمات خودش کنترل می‌شود.
+- اگر Telegram API هنگام بررسی عضویت خطا بدهد، رفتار امن و پیام خطا باید بررسی شود.
+
+### پیام همگانی
+
+- Platform Owner می‌تواند پیام همگانی را برای کاربران خصوصی یا گروه‌های متصل صف کند.
+- ارسال دسته‌ای و pacing برای رعایت محدودیت Telegram انجام می‌شود.
+- Broadcast قابل لغو است و sent/failed/skipped گزارش می‌شود.
+- در Alpha فقط یک Replica از Bot اجرا شود؛ هماهنگی pacing هم‌زمان بین چند Replica هنوز release gate است.
+- ارسال همگانی باید با قوانین Telegram و رضایت/انتظار مخاطب سازگار باشد؛ از ارسال ناخواسته یا مکرر خودداری شود.
+
+### تبلیغات
+
+- تبلیغ باید با برچسب واضح 📢 تبلیغ یا «محتوای حمایت‌شده» مشخص شود.
+- قابلیت opt-out کاربران خصوصی و کنترل نمایش در گروه وجود دارد.
+- نمایش (impression) و کلیک قابل شمارش است.
+- لینک مقصد تبلیغ باید HTTPS باشد و redirect از مسیر داخلی campaign ثبت شود.
+- فرکانس، زمان شروع/پایان و وضعیت کمپین باید کنترل شود.
+- تبلیغ نباید محتوای پاسخ AI را جعل کند یا به‌عنوان توصیه مستقل Alfredo پنهان شود.
+
+---
+
+## 9. دیتابیس
+
+Migration اولیه در migrations/001_initial_schema.sql است. جدول‌های اصلی:
+
+- هویت: users، telegram_groups، group_members.
+- تنظیمات: user_settings، group_settings، global_settings.
+- اعتبارنامه: api_credentials.
+- سهمیه: quota_policies، quota_buckets، quota_minute_buckets، quota_reservations.
+- حافظه: conversations، conversation_summaries، memories.
+- Dedup و صف: processed_updates، jobs.
+- مصرف AI: ai_usage.
+- پیام همگانی: broadcasts، broadcast_recipients.
+- تبلیغات: ad_campaigns، ad_delivery_counters.
+
+هر تغییر Schema باید Migration جدید شماره‌دار داشته باشد؛ Migration اعمال‌شده را در دیتابیس زنده بازنویسی نکن. تغییرات Schema باید با PostgreSQL واقعی Integration Test شوند.
+
+---
+
+## 10. تنظیمات محیطی و امنیت
+
+متغیرهای اصلی:
+
+| نام | نقش | محل |
+|---|---|---|
+| BOT_TOKEN | توکن بات تلگرام | Secret در Altare |
+| BOT_OWNER_ID | شناسه عددی مالک اصلی | Environment خصوصی |
+| TELEGRAM_WEBHOOK_SECRET | اعتبارسنجی Webhook (حداقل ۳۲ کاراکتر) | Secret |
+| CREDENTIALS_ENCRYPTION_KEY | کلید ۳۲ بایتی AES | Secret؛ Backup جداگانه و امن لازم است |
+| DATABASE_URL | اتصال PostgreSQL | در App Hosting از اتصال دیتابیس تزریق شود |
+| PGSSLMODE / DATABASE_SSL | TLS دیتابیس | تنظیم اتصال Altare |
+| ALTARE_URL / PUBLIC_BASE_URL | URL عمومی HTTPS | Altare یا Environment |
+| PORT | پورت سرویس | معمولاً تزریق‌شده توسط پلتفرم |
+| REQUIRED_CHANNEL_ID، REQUIRED_CHANNEL_URL | تنظیم اختیاری قفل کانال | Environment/پنل |
+| OPENROUTER_API_KEY | fallback محیطی OpenRouter | Secret اختیاری |
+| DEFAULT_AI_PROVIDER، DEFAULT_GEMINI_MODEL، DEFAULT_OPENROUTER_MODEL | پیش‌فرض Provider/Model | Environment |
+
+موارد بالا نام متغیرها هستند؛ مقدار Secret واقعی را در این فایل ننویس.
+
+قواعد:
+- .env هرگز Commit نشود؛ فقط .env.example بدون اطلاعات واقعی در Git باشد.
+- CREDENTIALS_ENCRYPTION_KEY را جدا از دیتابیس Backup کن؛ گم‌شدن آن یعنی کلیدهای رمزنگاری‌شده کاربران قابل بازیابی نیستند.
+- در Altare، DATABASE_URL را از بخش Connect database to app دریافت کن و مقدار خودکار را با مقدار دستی متناقض جایگزین نکن.
+- برای دسترسی GitHub از کمترین مجوز لازم استفاده کن؛ اتصال Altare فقط به مخزن Alfredo مجاز شود.
+- مخزن فعلاً Private است؛ عمومی‌بودن خود بات به معنی عمومی‌کردن سورس یا Secretها نیست.
+- برای تغییرات مخرب Schema یا داده، قبل از اجرا Backup بگیر.
+
+---
+
+## 11. استقرار هدف: Altare App Hosting
+
+### وضعیت مشاهده‌شده حساب کاربر
+
+در اسکرین‌شات صفحه Home کنسول Altare که کاربر در ۲۶ دسامبر ۲۰۲۶ ارسال کرد:
+- Team: Default team
+- Appها: صفر
+- Memory: 0 / 4 GiB
+- CPU: 0% / 125%
+- Disk: 0 / 15 GiB
+- App slots: 0 / 1
+- وضعیت Service در همان تصویر: Partial outage (وضعیت لحظه‌ای است و پیش از Deploy باید دوباره بررسی شود).
+
+این‌ها وضعیت مشاهده‌شده در همان لحظه‌اند؛ برای هر تغییر سهمیه یا پلن، داشبورد فعلی و صفحه رسمی قیمت‌گذاری Altare ملاک است.
+
+### مسیر App Hosting
+
+1. Altare Console → Apps → New app.
+2. GitHub repository را انتخاب و فقط Haj3in/alfredo-ai-v2 را متصل کن.
+3. Branch: main.
+4. Root directory: خالی، چون package.json در ریشه مخزن است.
+5. Runtime: Node.js 24.
+6. Install: npm install.
+7. Build/check: npm run check.
+8. Start: npm start.
+9. Region: Europe (در صورت موجود بودن گزینه).
+10. یک App slot و اندازه منابع مجاز پلن رایگان انتخاب شود.
+11. PostgreSQL از Storage → Postgres ساخته و از گزینه Connect to an app به App متصل شود.
+12. متغیرهای محیطی ضروری در تنظیمات App به‌صورت Secret تنظیم شوند.
+13. Deploy log، Runtime log و سپس /health بررسی شود.
+
+پیشنهاد اولیه، نه مقدار تأییدشده: شروع با حدود ۱ GiB RAM، ۵۰٪ CPU و ۵ GiB دیسک برای App، در صورت امکان انتخاب مستقل منابع در پنل. در عمل محدودیت‌ها و واحدهای دقیق UI Altare ملاک هستند.
+
+### PostgreSQL در پلن رایگان Altare
+
+طبق مشخصات پلن بررسی‌شده در زمان تدوین راهنما، PostgreSQL رایگان حدود ۲۵۶ MiB RAM، یک GiB دیسک و ۲۵ اتصال دارد. برای همین Pool برنامه به‌صورت پیش‌فرض ۸ اتصال محدود شده است. قبل از ساخت دیتابیس، پلن و منابع واقعی را در کنسول بررسی کن.
+
+### Environment در Altare
+
+- DATABASE_URL و تنظیمات PostgreSQL باید با Connect database تزریق شوند.
+- کد ALTARE_URL را به‌عنوان fallback برای Public Base URL می‌خواند.
+- PORT باید از Environment پلتفرم گرفته شود.
+- برای App Hosting از npm start استفاده می‌شود، نه اجرای Docker Compose/Caddy.
+- مسیر Health: /health و پاسخ سالم مورد انتظار شامل status: ok و database: connected است.
+
+### مواردی که هنوز انجام نشده‌اند
+
+- App در Altare ساخته نشده است.
+- GitHub به Altare متصل نشده است.
+- PostgreSQL مدیریت‌شده ساخته/متصل نشده است.
+- Environment Variables در Altare ثبت نشده‌اند.
+- Deploy واقعی انجام نشده است.
+- Telegram Webhook واقعی ثبت و آزمایش نشده است.
+- تماس واقعی Gemini/OpenRouter تست نشده است.
+
+### لینک‌های عملیاتی
+
+- [Altare Console](https://console.altare.gg/)
+- [Altare Pricing](https://altare.gg/en/pricing)
+- [Altare Status](https://status.altare.gg/)
+- [GitHub Repository](https://github.com/Haj3in/alfredo-ai-v2)
+
+---
+
+## 12. روش نصب جایگزین: VPS مستقل با Docker
+
+اگر در آینده از Altare App Hosting مهاجرت کنیم یا به Root/Docker چندسرویسی نیاز داشته باشیم، راهنمای docs/INSTALL_FA.md را دنبال کن.
+
+پشته Docker شامل Bot، PostgreSQL و Caddy است. این روش با App Hosting فرق دارد؛ دستورهای Docker Compose را در بخش Build & Run مربوط به App Hosting وارد نکن. برای VPS مستقل، DNS و دامنه، HTTPS، فایل .env، Firewall، Backup و به‌روزرسانی OS مسئولیت اپراتور سرور است.
+
+---
+
+## 13. تست‌ها و معیار پذیرش
+
+### وضعیت فعلی ثبت‌شده
+
+در زمان ساخت Alpha:
+- بررسی Syntax تمام فایل‌های JavaScript: موفق.
+- تست‌های واحد Node.js: ۹ از ۹ موفق.
+- پوشش تست واحد: رمزنگاری کلید، تشخیص خطاب، Reply به خود بات، Scope حافظه و تفکیک پاسخ مستقیم/خودجوش.
+
+### تست‌های الزامی پیش از انتشار عمومی
+
+- Migration کامل روی PostgreSQL واقعی و بررسی تمام queryها.
+- /health با اتصال واقعی PostgreSQL.
+- Webhook واقعی تلگرام با Secret صحیح/غلط و Deduplication.
+- /start، onboarding، اتصال گروه و مجوزهای Group Owner/Admin.
+- تست اینکه Reply به پیام یک بات دیگر Alfredo را فعال نکند.
+- تست فارسی و انگلیسی برای تشخیص خطاب طبیعی.
+- تست جداسازی حافظه خصوصی و گروهی با دو کاربر و دو گروه.
+- تست حذف کامل حساب و پاک‌شدن داده‌های وابسته.
+- تست رمزنگاری/رمزگشایی و عدم نمایش Secret.
+- تست Gemini 429 در سطح Project، cooldown مشترک کلیدهای همان Project و بازیابی پس از پایان cooldown.
+- تست BYOK در پی‌وی و گروه بدون استفاده اشتباه از کلید عضو.
+- تست رزرو هم‌زمان سهمیه و RPM در PostgreSQL واقعی.
+- تست Queue، Lock renewal، Retry و بازیابی پس از Restart.
+- تست عضویت اجباری کانال، از جمله کاربر عضو/غیرعضو، خطای Telegram API و استثنای مالک.
+- تست Broadcast، لغو، Rate Limit تلگرام و ثبت نتیجه.
+- تست تبلیغ، opt-out، impression، click و پایان کمپین.
+- تست فشار و مصرف RAM/CPU/Connection pool در Altare Free.
+- تست Backup و Restore واقعی.
+- بازبینی Privacy Notice، مدت نگهداری و مسیر حذف داده قبل از Public launch.
+
+**تا وقتی موارد فوق آزمایش نشده‌اند، Alpha را Public launch-ready معرفی نکن.**
+
+---
+
+## 14. محدودیت‌ها و کارهای باز شناخته‌شده
+
+این فهرست باید بعد از هر رفع واقعی به‌روزرسانی شود:
+
+1. **Altare deployment:** اتصال GitHub، ساخت App، ساخت/اتصال PostgreSQL، Environment، Deploy و /health.
+2. **PostgreSQL integration:** تست Migration و queryها روی PostgreSQL واقعی؛ تست واحد Fake/بدون DB کافی نیست.
+3. **Webhook reliability:** بازبینی رفتار خطا پس از ثبت processed_updates و جلوگیری از گم‌شدن Update در زمان خطای موقت.
+4. **پنل مالک:** کامل‌کردن UI جست‌وجو/مدیریت کاربر، وضعیت گروه‌ها، تغییر سهمیه، API Pool، قفل کانال، Broadcast و تبلیغات.
+5. **Provider health/model catalogue:** تازه‌سازی مدل و تست اتصال زنده، circuit breaker و طبقه‌بندی خطاها.
+6. **Quota:** تکمیل Token-per-minute، سقف Provider-specific و کنترل هزینه‌های غیرمنتظره.
+7. **Queue/Broadcast:** تضمین بازیابی و pacing؛ فعلاً فقط یک Replica از بات اجرا شود.
+8. **Memory:** خلاصه فعلی Extractive است؛ خلاصه‌سازی هوشمند AI و Vector Retrieval هنوز پیاده نشده‌اند.
+9. **Ads:** تکمیل کنترل ماندگار فرکانس برای هر کاربر/گروه، گزارش و ویرایش کمپین.
+10. **Privacy & compliance:** متن شفافیت ذخیره‌سازی و پردازش در Provider، نگهداری/حذف اطلاعات و شرایط استفاده.
+11. **Production hardening:** تست بار، Backup/Restore، log redaction، مدیریت خطا و پایش سلامت.
+
+---
+
+## 15. پروتکل اجباری هماهنگی ChatGPT، Claude و توسعه‌دهنده
+
+این بخش برای جلوگیری از تداخل کار دو دستیار است و باید در تمام جلسات رعایت شود.
+
+### A. قبل از هر کار
+
+1. آخرین نسخه همین فایل را از شاخه main بخوان؛ به نسخه‌ای که در پیام قبلی، Cache، ZIP یا حافظه باقی مانده اعتماد نکن.
+2. آخرین commit و تغییرات فایل‌های مربوط به کار را از GitHub بررسی کن.
+3. اگر روی کامپیوتر کاربر کار می‌کنی، قبل از ویرایش:
+   - git status --short
+   - git fetch origin
+   - اگر Working Tree تمیز است: git pull --rebase origin main
+   - سپس آخرین git log -5 --oneline و فایل Coordination را بررسی کن.
+4. اگر تغییرات محلی Commitنشده وجود دارد، قبل از Pull یا Rebase آن‌ها را با کاربر هماهنگ کن؛ آن‌ها را دور نریز یا overwrite نکن.
+5. اگر از آخرین خواندن فایل تا زمان نوشتن، commit جدیدی روی main آمده، ابتدا سند و فایل‌های مرتبط را دوباره بخوان و با تغییر جدید reconcile کن.
+
+### B. حین تغییر
+
+- یک Writer در هر لحظه: ChatGPT، Claude یا کاربر نباید هم‌زمان همان فایل/شاخه را تغییر دهند.
+- برای تغییر کوچک و کنترل‌شده می‌توان commit مستقیم روی main ساخت؛ تغییر چندفایلی بزرگ/پرریسک بهتر است روی Branch جداگانه انجام و با Pull Request بازبینی شود.
+- Force Push ممنوع است، مگر کاربر صریحاً دستور دهد و علت/ریسک مستند شود.
+- هیچ‌وقت Secret واقعی را در سند یا مخزن ثبت نکن.
+- هر تغییر Schema باید Migration شماره‌دار جدید و تست داشته باشد.
+- تست‌های مرتبط را اجرا کن؛ فقط تستی را که واقعاً اجرا شده موفق اعلام کن.
+- تغییر کد را با استقرار Production اشتباه نگیر. Commit موفق به معنی Deploy موفق نیست.
+
+### C. بعد از هر تغییر موفق
+
+1. تغییرات را Commit و Push کن یا از ابزار GitHub ثبت کن.
+2. نتیجه را با Fetch/Read از GitHub تأیید کن.
+3. **در همان Change Set یا بلافاصله پس از آن** یک ورودی جدید به انتهای بخش Change Log همین سند اضافه کن.
+4. ورودی باید شامل این اطلاعات باشد:
+   - زمان اجرا با ISO-8601 و timezone؛ ترجیحاً Europe/Helsinki.
+   - عامل اجراکننده: ChatGPT، Claude، User یا نام توسعه‌دهنده.
+   - Commit/Branch یا لینک قابل پیگیری.
+   - فایل‌ها/ماژول‌های تغییرکرده.
+   - چه چیزی واقعاً تغییر کرد و چرا.
+   - تست‌ها و نتیجه دقیق.
+   - وضعیت Deploy: انجام نشده / آزمایشی / Production.
+   - کار بعدی یا ریسک باقی‌مانده.
+5. ورودی‌های قدیمی را حذف، بازنویسی یا مرتب‌سازی مجدد نکن؛ Log فقط append-only است.
+6. اگر کاری شکست خورد یا صرفاً پیشنهاد شد، آن را با وضعیت FAILED یا PROPOSED — NOT APPLIED ثبت کن؛ به‌عنوان تغییر موفق ننویس.
+7. اگر عملیات به‌علت نبود دسترسی یا اطلاعات کاربر انجام نشد، آن را «در انتظار» ثبت کن و ادعای تکمیل نکن.
+
+### D. قبل از تحویل بین ChatGPT و Claude
+
+در پایان هر نوبت کاری، آخرین Log باید نشان بدهد:
+- آخرین commit و branch چیست؛
+- چه فایل‌هایی تغییر کرده‌اند؛
+- چه تست‌هایی اجرا شده‌اند؛
+- چه چیزی Deploy شده یا نشده؛
+- قدم بعدی دقیق چیست؛
+- آیا کاربر باید git pull کند.
+
+**قاعده Git محلی:** اگر یک دستیار از طریق GitHub مستقیماً commit کرده، Working Copy کاربر خودکار به‌روز نمی‌شود. کاربر یا دستیار محلی باید قبل از تغییر بعدی git pull --rebase origin main اجرا کند. اگر کاربر ابتدا تغییرات محلی جدیدی دارد، ابتدا آن‌ها را Commit/Push یا با هماهنگی نگهداری کند و سپس Pull انجام دهد.
+
+### E. قالب ورودی Change Log
+
+هر ورودی جدید را دقیقاً با این قالب در انتهای فایل اضافه کن:
+
+~~~markdown
+## YYYY-MM-DDTHH:MM:SS+02:00 — Actor — خلاصه تغییر
+
+- **Status:** APPLIED / FAILED / PROPOSED — NOT APPLIED
+- **Commit/Branch:** ...
+- **Files:** ...
+- **Change:** ...
+- **Reason:** ...
+- **Tests:** ...
+- **Deploy:** NOT DEPLOYED / STAGING / PRODUCTION
+- **Next:** ...
+- **Local sync:** آیا کاربر باید git pull --rebase origin main اجرا کند؟
+~~~
+
+زمان را از لحظه واقعی انجام کار ثبت کن، نه از زمان شروع گفت‌وگو یا زمان تخمینی. اگر timezone دیگری استفاده شد، offset دقیق را همراه آن نگه دار.
+
+---
+
+## 16. تصمیم‌های معماری ثبت‌شده
+
+| موضوع | تصمیم فعلی |
+|---|---|
+| نام محصول | Alfredo AI V2 |
+| پایه کد | بازنویسی مستقل؛ Stage 35 فقط مرجع قابلیت‌ها |
+| مدل معماری | Modular Monolith |
+| Runtime | Node.js 24 روی Altare App Hosting |
+| دیتابیس | PostgreSQL |
+| KV/D1 | در V2 استفاده نمی‌شود |
+| حافظه | Scope خصوصی و گروهی، تاریخچه محدود و خلاصه |
+| شخصیت | پروفایل‌های بی‌معرفتی؛ بدون presetهای شخصیت نازگل |
+| مالک اصلی | فقط BOT_OWNER_ID |
+| API | Gemini Project Pool + BYOK + OpenRouter fallback |
+| سهمیه | global / user / group / member-in-group |
+| استقرار اولیه | یک Replica |
+| مخزن | Private |
+| Public launch | بعد از Integration، Security و Load Test |
+
+تغییر هر تصمیم باید با توضیح دلیل در Change Log ثبت شود؛ تصمیم قبلی را بی‌صدا حذف نکن.
+
+---
+
+# Change Log — Append Only
+
+## 2026-12-26T20:24:12+02:00 — ChatGPT — ایجاد مرجع هماهنگی پروژه
+
+- **Status:** APPLIED
+- **Commit/Branch:** ثبت مستقیم این سند در GitHub، شاخه main؛ Commit در تاریخچه مخزن قابل مشاهده است. SHA درون همین سند درج نمی‌شود تا ارجاع به Commit خودِ فایل باعث self-reference نشود.
+- **Files:** docs/PROJECT_COORDINATION.md
+- **Change:** ایجاد مرجع جامع هدف محصول، معماری، نقش‌ها، حافظه، Scopeها، Providerها، سهمیه، قفل کانال، Broadcast، تبلیغات، ساختار دیتابیس، Environment، Altare deployment، تست‌ها، محدودیت‌ها و قرارداد هماهنگی ChatGPT/Claude.
+- **Reason:** ایجاد منبع حقیقت مشترک و جلوگیری از اختلاف بین عامل‌ها و نسخه‌های محلی/قدیمی.
+- **Tests:** محتوای سند با آخرین وضعیت قابل مشاهده مخزن، README.md، package.json، Migration اولیه، کدهای اصلی و راهنمای Altare تطبیق داده شد. تست نرم‌افزاری جدید اجرا نشده؛ این تغییر مستنداتی است.
+- **Deploy:** NOT DEPLOYED — هنوز App در Altare ساخته نشده است.
+- **Next:** کاربر در Altare → Apps، ساخت App از GitHub را ادامه دهد؛ قبل از تغییر محلی بعدی سند را با git pull --rebase origin main دریافت کند.
+- **Local sync:** بله؛ این commit از سمت GitHub ثبت شده و Working Copy محلی کاربر باید به‌روزرسانی شود.
