@@ -725,6 +725,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       return show(screen.text, screen.keyboard);
     }
     if (data.startsWith('owner:models:provider:')) {
+      await ctx.answerCallbackQuery({ text: 'در حال دریافت فهرست مدل‌ها...' }).catch(() => {});
       const provider = data.slice('owner:models:provider:'.length);
       const screen = await ownerAiProviderModelsScreen(provider, 0);
       return show(screen.text, screen.keyboard);
@@ -750,6 +751,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       return ctx.editMessageText(screen.text, { ...HTML, reply_markup: screen.keyboard });
     }
     if (data.startsWith('owner:models:pick:')) {
+      await ctx.answerCallbackQuery({ text: 'در حال بررسی مدل انتخابی...' }).catch(() => {});
       const match = data.match(/^owner:models:pick:(openrouter|manageit|gemini):(\d+)$/);
       if (!match) return show('مدل انتخاب‌شده معتبر نیست.');
       const [, provider, indexText] = match;
