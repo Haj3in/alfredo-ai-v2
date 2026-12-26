@@ -63,11 +63,18 @@ export function ownerGeminiModelsKeyboard(models = [], selectedModel = '', page 
   const start = Math.max(0, Number(page) || 0);
   const pageModels = models.slice(start, start + pageSize);
   const rows = [];
-  for (let index = 0; index < pageModels.length; index += 2) {
-    rows.push(pageModels.slice(index, index + 2).map((model) => ({
-      text: `${selectedModel === model.id ? '✅ ' : ''}${String(model.label || model.id).slice(0, 34)}`,
-      callback_data: `owner:model:set:${model.id}`
-    })));
+  const selectableButtons = [];
+
+  pageModels.forEach((model, index) => {
+    if (model.selectable !== true) return;
+    selectableButtons.push({
+      text: `${selectedModel === model.id ? '✅ ' : ''}${String(model.displayName || model.label || model.id).slice(0, 34)}`,
+      callback_data: `owner:model:pick:${start + index}`
+    });
+  });
+
+  for (let index = 0; index < selectableButtons.length; index += 2) {
+    rows.push(selectableButtons.slice(index, index + 2));
   }
   if (models.length > pageSize) {
     const nav = [];
@@ -76,7 +83,7 @@ export function ownerGeminiModelsKeyboard(models = [], selectedModel = '', page 
     if (nav.length) rows.push(nav);
   }
   rows.push([
-    { text: '🔄 بروزرسانی فهرست', callback_data: 'owner:models:refresh' },
+    { text: '🔄 بروزرسانی فهرست کامل', callback_data: 'owner:models:refresh' },
     { text: '🧪 تست مدل فعال', callback_data: 'owner:model:test' }
   ]);
   rows.push([{ text: '⬅️ برگشت به پنل مالک', callback_data: 'owner:menu' }]);

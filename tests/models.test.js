@@ -2,29 +2,59 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalizeGeminiModelId,
-  parseOpenAICompatibleGeminiModels,
+  parseGeminiNativeModelList,
   getGeminiChatModel,
   resolveGeminiModel,
   modelIsListedForCredential
 } from '../src/ai/models.js';
 
-test('Gemini model catalog normalizes live OpenAI-compatible model IDs', () => {
-  assert.deepEqual(parseOpenAICompatibleGeminiModels({
-    data: [
-      { id: 'models/gemini-helium' },
-      { id: 'gemini-4-carbon' },
-      { id: 'gemini-3.8-flash' },
-      { id: 'text-embedding-004' },
-      { id: 'gemini-live-1' },
-      { id: 'gemini-native-audio-preview' },
-      { id: 'gemini-2.5-flash-preview-tts' },
-      { id: 'gemini-helium' }
+test('native Gemini catalog keeps every model and marks generateContent capability', () => {
+  const models = parseGeminiNativeModelList({
+    models: [
+      {
+        name: 'models/gemini-4-carbon-preview-01',
+        baseModelId: 'gemini-4-carbon',
+        displayName: 'Gemini Carbon',
+        version: '4-preview',
+        description: 'Advanced text and multimodal model',
+        inputTokenLimit: 1000000,
+        outputTokenLimit: 64000,
+        supportedGenerationMethods: ['generateContent', 'countTokens'],
+        thinking: true
+      },
+      {
+        name: 'models/text-embedding-005',
+        baseModelId: 'text-embedding-005',
+        displayName: 'Text Embedding 005',
+        supportedGenerationMethods: ['embedContent']
+      },
+      {
+        name: 'models/gemini-live-1',
+        baseModelId: 'gemini-live-1',
+        displayName: 'Gemini Live',
+        supportedGenerationMethods: ['bidiGenerateContent']
+      },
+      {
+        name: 'models/gemini-4-carbon-preview-02',
+        baseModelId: 'gemini-4-carbon',
+        displayName: 'Gemini Carbon',
+        version: '4-preview-02',
+        supportedGenerationMethods: ['generateContent']
+      }
     ]
-  }), ['gemini-3.8-flash', 'gemini-4-carbon', 'gemini-helium']);
-  assert.equal(normalizeGeminiModelId('models/gemini-4-neon'), 'gemini-4-neon');
-  assert.equal(normalizeGeminiModelId('openai/gpt-something'), null);
+  });
+
+  assert.deepEqual(models.map((model) => model.id), ['gemini-4-carbon', 'gemini-live-1', 'text-embedding-005']);
+  assert.equal(models[0].selectable, true);
+  assert.equal(models[0].displayName, 'Gemini Carbon');
+  assert.equal(models[0].inputTokenLimit, 1000000);
+  assert.equal(models[0].supportsThinking, true);
+  assert.equal(models[0].variants.length, 2);
+  assert.equal(models[1].selectable, false);
+  assert.equal(models[2].selectable, false);
+  assert.equal(normalizeGeminiModelId('models/text-embedding-005'), 'text-embedding-005');
+  assert.equal(normalizeGeminiModelId('../unsafe'), null);
   assert.equal(getGeminiChatModel('gemini-4-neon')?.label, 'Gemini 4 Neon');
-  assert.equal(getGeminiChatModel('gemini-new-preview')?.id, 'gemini-new-preview');
 });
 
 test('Gemini model resolution preserves per-key and request overrides before platform default', () => {

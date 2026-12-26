@@ -1,17 +1,127 @@
-import { chatCompletion } from './chat-completions.js';
-
-const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+import { ProviderError } from './chat-completions.js';
 
 const MODELS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+
+function getRetryAfterSeconds(response) {
+  const header = response.headers.get('retry-after') || '';
+  const numeric = Number(header);
+  if (Number.isFinite(numeric) && numeric > 0) return numeric;
+  const date = Date.parse(header);
+  return Number.isFinite(date) && date > Date.now()
+    ? Math.ceil((date - Date.now()) / 1000)
+    : 0;
+}
+
+async function safeErrorBody(response, apiKey) {
+  return (await response.text().catch(() => '')).replaceAll(apiKey, '[redacted]').slice(0, 500);
+}
+
+export function buildGeminiRequestBody(messages, { maxTokens = 700, temperature = 0.85 } = {}) {
+  const systemText = [];
+  const contents = [];
+
+  for (const message of Array.isArray(messages) ? messages : []) {
+    const text = typeof message?.content === 'string'
+      ? message.content
+      : Array.isArray(message?.content)
+        ? message.content.map((part) => typeof part === 'string' ? part : part?.text || '').join('')
+        : '';
+    if (!text) continue;
+
+    if (message.role === 'system' || message.role === 'developer') {
+      systemText.push(text);
+      continue;
+    }
+
+    const role = message.role === 'assistant' || message.role === 'model' ? 'model' : 'user';
+    const previous = contents.at(-1);
+    if (previous?.role === role) previous.parts.push({ text });
+    else contents.push({ role, parts: [{ text }] });
+  }
+
+  const body = {
+    contents,
+    generationConfig: {
+      temperature,
+      maxOutputTokens: maxTokens
+    }
+  };
+  if (systemText.length) {
+    body.systemInstruction = { parts: [{ text: systemText.join('\n\n') }] };
+  }
+  return body;
+}
+
+export async function listGeminiModels(apiKey, {
+  fetchImpl = fetch,
+  timeoutMs = 12000,
+  pageSize = 100,
+  maxPages = 30
+} = {}) {
+  const allModels = [];
+  let pageToken = null;
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const url = new URL(MODELS_ENDPOINT);
+    url.searchParams.set('pageSize', String(pageSize));
+    if (pageToken) url.searchParams.set('pageToken', pageToken);
+
+    let response;
+    try {
+      response = await fetchImpl(url, {
+        method: 'GET',
+        headers: { 'x-goog-api-key': apiKey },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+    } catch (error) {
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        throw new ProviderError('Gemini model list request timed out', { provider: 'Gemini', code: 'TIMEOUT' });
+      }
+      throw new ProviderError('Gemini model list network request failed', { provider: 'Gemini', code: 'NETWORK_ERROR' });
+    }
+
+    if (!response.ok) {
+      const body = await safeErrorBody(response, apiKey);
+      const invalidKey = response.status === 400 && /API_KEY_INVALID|API key not valid|API key expired/i.test(body);
+      throw new ProviderError(`Gemini model list HTTP ${response.status}: ${body}`, {
+        status: invalidKey ? 401 : response.status,
+        provider: 'Gemini',
+        retryAfterSeconds: getRetryAfterSeconds(response),
+        code: 'MODEL_LIST_FAILED'
+      });
+    }
+
+    const payload = await response.json();
+    if (!Array.isArray(payload?.models)) {
+      throw new ProviderError('Gemini model list returned an unexpected response', {
+        provider: 'Gemini',
+        code: 'MODEL_LIST_INVALID_RESPONSE'
+      });
+    }
+
+    allModels.push(...payload.models);
+    pageToken = payload.nextPageToken || null;
+    if (!pageToken) return allModels;
+  }
+
+  if (pageToken) {
+    throw new ProviderError('Gemini model list exceeded the configured page limit', {
+      provider: 'Gemini',
+      code: 'MODEL_LIST_PAGE_LIMIT'
+    });
+  }
+  return allModels;
+}
 
 /**
  * Cheap key check that spends no generation quota.
- * Returns 'valid', 'invalid' or 'unknown' (network or temporary provider error).
  */
 export async function verifyGeminiKey(apiKey, { timeoutMs = 10000, fetchImpl = fetch } = {}) {
   try {
     const response = await fetchImpl(MODELS_ENDPOINT, {
-      headers: { 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(timeoutMs)
+      headers: { 'x-goog-api-key': apiKey },
+      signal: AbortSignal.timeout(timeoutMs)
     });
     if (response.ok) return 'valid';
     return [400, 403].includes(response.status) ? 'invalid' : 'unknown';
@@ -20,9 +130,83 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 10000, fetchImpl = f
   }
 }
 
-export function requestGemini({ apiKey, model, messages, timeoutMs, maxTokens }) {
-  return chatCompletion({
-    url: ENDPOINT, apiKey, model: model || 'gemini-3.5-flash-lite', messages,
-    provider: 'Gemini', timeoutMs, maxTokens
-  });
+export async function requestGemini({
+  apiKey,
+  model,
+  messages,
+  timeoutMs = 25000,
+  maxTokens = 700,
+  fetchImpl = fetch
+}) {
+  const selectedModel = String(model || DEFAULT_MODEL);
+  if (!/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(selectedModel)) {
+    throw new ProviderError('Gemini model identifier is invalid', {
+      provider: 'Gemini',
+      code: 'INVALID_MODEL_ID'
+    });
+  }
+
+  let response;
+  try {
+    response = await fetchImpl(`${MODELS_ENDPOINT}/${encodeURIComponent(selectedModel)}:generateContent`, {
+      method: 'POST',
+      headers: {
+        'x-goog-api-key': apiKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(buildGeminiRequestBody(messages, { maxTokens })),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw new ProviderError('Gemini request timed out', { provider: 'Gemini', code: 'TIMEOUT' });
+    }
+    throw new ProviderError('Gemini network request failed', { provider: 'Gemini', code: 'NETWORK_ERROR' });
+  }
+
+  if (!response.ok) {
+    const body = await safeErrorBody(response, apiKey);
+    const invalidKey = response.status === 400 && /API_KEY_INVALID|API key not valid|API key expired/i.test(body);
+    throw new ProviderError(`Gemini HTTP ${response.status}: ${body}`, {
+      status: invalidKey ? 401 : response.status,
+      provider: 'Gemini',
+      retryAfterSeconds: getRetryAfterSeconds(response)
+    });
+  }
+
+  const data = await response.json();
+  const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
+  const parts = candidates[0]?.content?.parts || [];
+  const answer = parts
+    .filter((part) => !part?.thought && typeof part?.text === 'string')
+    .map((part) => part.text)
+    .join('')
+    .trim();
+
+  if (!answer) {
+    throw new ProviderError('Gemini returned no text candidate', {
+      provider: 'Gemini',
+      status: 200,
+      code: 'EMPTY_RESPONSE'
+    });
+  }
+
+  const usage = data.usageMetadata || {};
+  const inputTokens = Number(usage.promptTokenCount || 0);
+  const outputTokens = Number(usage.candidatesTokenCount || 0);
+  const totalTokens = Number(usage.totalTokenCount || inputTokens + outputTokens);
+
+  const estimatedInput = Math.max(1, Math.ceil(
+    (messages || []).reduce((total, item) => total + String(item.content || '').length, 0) / 3.5
+  ));
+  const estimatedOutput = Math.max(1, Math.ceil(answer.length / 3.5));
+
+  return {
+    answer,
+    model: data.modelVersion || selectedModel,
+    inputTokens: inputTokens || estimatedInput,
+    outputTokens: outputTokens || estimatedOutput,
+    totalTokens: totalTokens || (inputTokens || estimatedInput) + (outputTokens || estimatedOutput),
+    usageEstimated: !usage.totalTokenCount && !usage.promptTokenCount && !usage.candidatesTokenCount
+  };
 }

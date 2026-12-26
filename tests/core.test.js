@@ -5,7 +5,7 @@ import { isAddressingAlfredo, shouldQueueGroupAI, resolveGroupInvocation } from 
 import { TONE_PROFILES, normalizeToneProfile, buildPersonalityPrompt } from '../src/personality/profiles.js';
 import { conversationScope } from '../src/memory/scopes.js';
 
-import { verifyGeminiKey, requestGemini } from '../src/ai/providers/gemini.js';
+import { verifyGeminiKey, requestGemini, listGeminiModels, buildGeminiRequestBody } from '../src/ai/providers/gemini.js';
 
 const key = Buffer.alloc(32, 7).toString('base64');
 
@@ -95,4 +95,65 @@ test('Alfredo natural call detection accepts common vocatives without triggering
   assert.equal(isAddressingAlfredo({ text: 'الفردو جان، این کد رو بررسی کن' }), true);
   assert.equal(isAddressingAlfredo({ text: 'من دیروز الفردو رو دیدم.' }), false);
   assert.equal(isAddressingAlfredo({ text: 'Alfredo sauce is nice.' }), false);
+});
+
+test('native Gemini request converts system and assistant roles and uses generateContent', async () => {
+  const result = await requestGemini({
+    apiKey: 'secret-key',
+    model: 'gemini-4-carbon',
+    messages: [
+      { role: 'system', content: 'You are Alfredo.' },
+      { role: 'user', content: 'First question' },
+      { role: 'assistant', content: 'Previous answer' },
+      { role: 'user', content: 'Follow-up' }
+    ],
+    fetchImpl: async (url, options) => {
+      assert.equal(String(url), 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-carbon:generateContent');
+      assert.equal(options.headers['x-goog-api-key'], 'secret-key');
+      assert.equal(options.headers.Authorization, undefined);
+      const body = JSON.parse(options.body);
+      assert.deepEqual(body.systemInstruction.parts, [{ text: 'You are Alfredo.' }]);
+      assert.deepEqual(body.contents.map((item) => item.role), ['user', 'model', 'user']);
+      return new Response(JSON.stringify({
+        modelVersion: 'gemini-4-carbon',
+        candidates: [{ content: { parts: [{ text: 'Hello from native Gemini' }] } }],
+        usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 5, totalTokenCount: 25 }
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+  });
+  assert.equal(result.answer, 'Hello from native Gemini');
+  assert.equal(result.inputTokens, 20);
+  assert.equal(result.outputTokens, 5);
+  assert.equal(result.totalTokens, 25);
+});
+
+test('Gemini native model listing follows every page and keeps API keys out of URLs', async () => {
+  const calls = [];
+  const models = await listGeminiModels('secret-key', {
+    pageSize: 1,
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options });
+      const page = new URL(String(url)).searchParams.get('pageToken');
+      const body = page
+        ? { models: [{ name: 'models/gemini-4-neon', baseModelId: 'gemini-4-neon', supportedGenerationMethods: ['generateContent'] }] }
+        : { models: [{ name: 'models/gemini-4-carbon', baseModelId: 'gemini-4-carbon', supportedGenerationMethods: ['generateContent'] }], nextPageToken: 'next-page' };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].options.headers['x-goog-api-key'], 'secret-key');
+  assert.equal(calls[0].url.includes('secret-key'), false);
+  assert.equal(new URL(calls[1].url).searchParams.get('pageToken'), 'next-page');
+  assert.deepEqual(models.map((model) => model.baseModelId), ['gemini-4-carbon', 'gemini-4-neon']);
+});
+
+test('Gemini request body combines system instructions and preserves conversational roles', () => {
+  const body = buildGeminiRequestBody([
+    { role: 'system', content: 'Persona' },
+    { role: 'system', content: 'Memory' },
+    { role: 'user', content: 'One' },
+    { role: 'user', content: 'Two' }
+  ]);
+  assert.equal(body.systemInstruction.parts[0].text, 'Persona\n\nMemory');
+  assert.deepEqual(body.contents, [{ role: 'user', parts: [{ text: 'One' }, { text: 'Two' }] }]);
 });

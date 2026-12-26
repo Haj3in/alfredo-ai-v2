@@ -787,3 +787,31 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** Merge to main may trigger Altare Auto Deploy. The health URL https://alfredo-ai.go.altare.global/health was not accessible from the available verification client; do not claim production health or Telegram live behavior yet.
 - **Next:** Verify Altare deployment/runtime logs, then in Telegram /owner → «مدل هوش مصنوعی» → «بروزرسانی فهرست». Confirm the key count, select a model (it is tested before saving), and test a normal private message plus a group vocative.
 - **Local sync:** User should only run git pull --rebase origin main after confirming the local working tree is clean.
+
+## 2026-12-26T21:08:53.934Z (2026-12-26T23:08:53+02:00 Europe/Helsinki) — ChatGPT — اصلاح کامل کاتالوگ مدل‌های Gemini
+
+- **Status:** IMPLEMENTED ON BRANCH; awaiting CI.
+- **Branch:** `fix/native-gemini-full-model-catalog`; based on current main commit `aae4d1a52d3016678191188386278225ecf78d35`.
+- **Correction to PR #6:** The prior implementation used `/v1beta/openai/models`, retained only a restricted set of IDs, omitted native model metadata and hid non-chat families entirely. It was not the complete catalog the user requested. This follow-up replaces that design.
+- **Native model discovery:** Fetch every page from `GET /v1beta/models?pageSize=100[&pageToken=...]` using `x-goog-api-key`, following `nextPageToken` (up to 30 pages). The per-key catalog preserves Google `name`, `baseModelId`, `displayName`, `version`, `description`, input/output token limits, `supportedGenerationMethods`, thinking capability and version aliases.
+- **Full visibility:** Keep all models returned by the Gemini API in the owner catalog, including embedding/audio/live/image/video model families. Deduplicate version aliases by `baseModelId`, which Google documents as the ID to pass to generation requests.
+- **Selectable chat models:** Enable selection only when `supportedGenerationMethods` contains `generateContent`. Other model types remain visible with a locked/other-API label; they are not silently omitted or incorrectly selectable as text chat.
+- **Native generation adapter:** Replace OpenAI-compatible Chat Completions generation with native `POST /v1beta/models/{baseModelId}:generateContent`, using `x-goog-api-key`, native `systemInstruction`, `contents` roles (`user`/`model`), `generationConfig`, candidates and `usageMetadata`. This allows the selected models to use the same API family that advertises their generateContent capability.
+- **Owner UI:** Paginated full catalog (8 models per page); shows display name, model ID, version, capabilities, context/input and output token limits, and whether it is selectable for Alfredo text chat. Only selectable entries receive buttons. The selected model is tested with a short real request before saving.
+- **Scope:** Catalog is the union of models exposed by the configured platform system Gemini API keys. Alfredo V2 remains Gemini-only as decided earlier; this does not add OpenRouter, Claude, OpenAI or other provider catalogs.
+- **Tests:** Added native model metadata/deduplication/capability tests, pagination tests, native generation request/body/role conversion tests. CI not yet run.
+- **Files:** `src/ai/models.js`, `src/ai/providers/gemini.js`, `src/ai/model-catalog.js`, `src/ai/model-settings.js`, `src/bot/keyboards.js`, `src/bot/handlers.js`, `tests/models.test.js`, `tests/core.test.js`, this log.
+- **Database:** No migration. Reuses `global_settings.ai.model_catalog`, `default_gemini_model`, `api_credentials`, and `ai_usage`.
+- **Deploy:** NOT DEPLOYED. Must pass Node.js 24/PostgreSQL 17 CI, merge, then verify Altare and Telegram with an active system key.
+- **Local sync:** After merge only, and only if the local working tree is clean: `git pull --rebase origin main`.
+
+## 2026-12-26T21:13:01.624Z (2026-12-26T23:13:01+02:00 Europe/Helsinki) — ChatGPT — نتیجه CI نهایی کاتالوگ بومی Gemini
+
+- **Status:** Source implementation passed CI on current tested head `59278b5bd6ba1f06522fd4df9cbf7b1143abef2e`; docs-only follow-up will be checked separately.
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/7
+- **Workflow:** GitHub Actions run `52009319935`, Node.js 24 and PostgreSQL 17 service; `npm run check` completed successfully.
+- **Tests:** **45/45 PASS, 0 FAIL, 0 SKIPPED**. Covers native generateContent request conversion, native Models List pagination, complete model metadata and version deduplication, and per-key selectable model capabilities.
+- **Latest refinements on tested head:** selectable text models sort first; aliases show all known model versions; per-credential model mapping only includes models whose supportedGenerationMethods includes `generateContent`.
+- **Merge/deploy:** PR #7 remains open as of this log entry; not deployed to Altare yet.
+- **Next:** Verify final docs-only CI, merge PR #7, then verify runtime health and Telegram owner model catalog. Do not treat GitHub merge as proof of production deployment.
+- **Local sync:** After merge only and only if local working tree is clean: `git pull --rebase origin main`.

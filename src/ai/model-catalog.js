@@ -3,12 +3,10 @@ import { env } from '../config/env.js';
 import { pool } from '../database/pool.js';
 import { isPlatformOwner } from '../auth/roles.js';
 import { decryptSecret } from './crypto.js';
-import { requestGemini } from './providers/gemini.js';
+import { listGeminiModels, requestGemini } from './providers/gemini.js';
 import { markCredentialFailure, markCredentialSuccess } from './key-pool.js';
 import { getPlatformAiSettings } from './model-settings.js';
-import { normalizeGeminiModelId, parseOpenAICompatibleGeminiModels } from './models.js';
-
-const OPENAI_MODELS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/openai/models';
+import { normalizeGeminiModelId, parseGeminiNativeModelList } from './models.js';
 
 function assertOwner(actorId) {
   if (!isPlatformOwner(actorId, env.ownerId)) {
@@ -40,7 +38,7 @@ async function saveCatalogAttempt(attempt, catalog = undefined) {
   );
 }
 
-export async function refreshSystemGeminiModelCatalog({ actorId, fetchImpl = fetch, timeoutMs = 12000 } = {}) {
+export async function refreshSystemGeminiModelCatalog({ actorId } = {}) {
   assertOwner(actorId);
   const credentials = await pool.query(
     `SELECT id,project_ref,encrypted_secret,status
@@ -59,23 +57,15 @@ export async function refreshSystemGeminiModelCatalog({ actorId, fetchImpl = fet
   const results = await mapWithLimit(credentials.rows, 5, async (credential) => {
     try {
       const apiKey = decryptSecret(credential.encrypted_secret, env.encryptionKey);
-      const response = await fetchImpl(OPENAI_MODELS_ENDPOINT, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${apiKey}` },
-        signal: AbortSignal.timeout(timeoutMs)
-      });
-      if (!response.ok) return { credential, ok: false, code: `HTTP_${response.status}` };
-      const payload = await response.json();
-      const modelIds = parseOpenAICompatibleGeminiModels(payload);
-      if (!Array.isArray(payload?.data) && !Array.isArray(payload?.models)) {
-        return { credential, ok: false, code: 'UNEXPECTED_RESPONSE' };
-      }
-      return { credential, ok: true, modelIds };
+      const rawModels = await listGeminiModels(apiKey);
+      const models = parseGeminiNativeModelList({ models: rawModels });
+      return { credential, ok: true, models };
     } catch (error) {
+      await markCredentialFailure({ ...credential, provider: 'gemini' }, error).catch(() => {});
       return {
         credential,
         ok: false,
-        code: error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_OR_DECRYPTION'
+        code: error?.status ? `HTTP_${error.status}` : String(error?.code || 'MODEL_LIST_FAILED')
       };
     }
   });
@@ -84,33 +74,64 @@ export async function refreshSystemGeminiModelCatalog({ actorId, fetchImpl = fet
   const failed = results.filter((result) => !result.ok);
   const byCredentialId = {};
   const modelsById = new Map();
+
   for (const result of successful) {
     const credentialId = String(result.credential.id);
-    byCredentialId[credentialId] = result.modelIds;
-    for (const id of result.modelIds) {
-      const entry = modelsById.get(id) || { id, credential_ids: [], project_refs: [] };
-      entry.credential_ids.push(Number(result.credential.id));
-      if (result.credential.project_ref && !entry.project_refs.includes(result.credential.project_ref)) {
-        entry.project_refs.push(result.credential.project_ref);
+    byCredentialId[credentialId] = result.models.filter((model) => model.selectable).map((model) => model.id);
+    for (const model of result.models) {
+      const existing = modelsById.get(model.id);
+      if (!existing) {
+        modelsById.set(model.id, {
+          ...model,
+          credential_ids: [Number(result.credential.id)],
+          project_refs: result.credential.project_ref ? [result.credential.project_ref] : []
+        });
+        continue;
       }
-      modelsById.set(id, entry);
+
+      if (!existing.credential_ids.includes(Number(result.credential.id))) {
+        existing.credential_ids.push(Number(result.credential.id));
+      }
+      if (result.credential.project_ref && !existing.project_refs.includes(result.credential.project_ref)) {
+        existing.project_refs.push(result.credential.project_ref);
+      }
+      existing.supportedGenerationMethods = [...new Set([
+        ...existing.supportedGenerationMethods,
+        ...model.supportedGenerationMethods
+      ])];
+      existing.selectable = existing.supportedGenerationMethods.includes('generateContent');
+      existing.variants = [...existing.variants];
+      for (const variant of model.variants) {
+        if (!existing.variants.some((item) => item.name === variant.name)) existing.variants.push(variant);
+      }
+      if (model.inputTokenLimit && (!existing.inputTokenLimit || model.inputTokenLimit > existing.inputTokenLimit)) {
+        existing.inputTokenLimit = model.inputTokenLimit;
+      }
+      if (model.outputTokenLimit && (!existing.outputTokenLimit || model.outputTokenLimit > existing.outputTokenLimit)) {
+        existing.outputTokenLimit = model.outputTokenLimit;
+      }
     }
   }
 
+  const mergedModels = [...modelsById.values()]
+    .map((model) => ({
+      ...model,
+      credential_ids: model.credential_ids.sort((a, b) => a - b),
+      project_count: model.project_refs.length || model.credential_ids.length
+    }))
+    .sort((a, b) => Number(b.selectable) - Number(a.selectable) || a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id));
+
   const catalog = successful.length ? {
-    source: 'gemini-openai-compatible-models',
+    source: 'gemini-native-models-list',
     refreshed_at: attemptedAt,
     keys_checked: credentials.rowCount,
     keys_succeeded: successful.length,
     keys_failed: failed.length,
     by_credential_id: byCredentialId,
-    models: [...modelsById.values()]
-      .map((entry) => ({
-        id: entry.id,
-        credential_ids: entry.credential_ids,
-        project_count: entry.project_refs.length || entry.credential_ids.length
-      }))
-      .sort((a, b) => a.id.localeCompare(b.id)),
+    models: mergedModels,
+    total_models: mergedModels.length,
+    selectable_models: mergedModels.filter((model) => model.selectable).length,
+    non_text_models: mergedModels.filter((model) => !model.selectable).length,
     failures: failed.map((result) => ({ credential_id: Number(result.credential.id), code: result.code }))
   } : undefined;
 
@@ -130,7 +151,8 @@ export async function refreshSystemGeminiModelCatalog({ actorId, fetchImpl = fet
     keysChecked: credentials.rowCount,
     keysSucceeded: successful.length,
     keysFailed: failed.length,
-    modelCount: catalog?.models.length ?? null,
+    modelCount: catalog?.total_models ?? null,
+    selectableCount: catalog?.selectable_models ?? null,
     models: catalog?.models || []
   };
 }
@@ -138,10 +160,10 @@ export async function refreshSystemGeminiModelCatalog({ actorId, fetchImpl = fet
 function testFailureLabel(error) {
   const status = Number(error?.status || 0);
   if (status === 400 && /API_KEY_INVALID|API key not valid|API key expired/i.test(String(error?.message || ''))) return 'کلید Gemini معتبر نیست.';
-  if (status === 400) return 'درخواست مدل رد شد؛ احتمالاً این مدل برای Chat Completions یا پروژه سازگار نیست.';
-  if (status === 401) return 'احراز هویت کلید رد شد؛ کلید و نوع احراز هویت را بررسی کن.';
+  if (status === 400) return 'گوگل درخواست را نپذیرفت؛ مدل یا پارامتر درخواست را بررسی کن.';
+  if (status === 401) return 'احراز هویت کلید رد شد؛ کلید API را بررسی کن.';
   if (status === 403) return 'گوگل دسترسی این پروژه را رد کرد؛ محدودیت پروژه یا وضعیت Gemini API را بررسی کن.';
-  if (status === 404) return 'مدل برای این پروژه در مسیر تولید پاسخ پیدا نشد یا دسترسی تولید ندارد.';
+  if (status === 404) return 'این مدل در پروژه فعلی قابل فراخوانی نیست؛ فهرست مدل‌ها همیشه تضمین‌کننده دسترسی تولید نیست.';
   if (status === 429) return 'سهمیه یا محدودیت درخواست پروژه تمام شده است.';
   if (status >= 500 || error?.code === 'TIMEOUT') return 'سرویس گوگل موقتاً پاسخ نداد یا درخواست Timeout شد.';
   return 'درخواست آزمایشی ناموفق شد؛ کد خطا را از گزارش مالک بررسی کن.';
@@ -153,10 +175,16 @@ export async function testSystemGeminiModel({ actorId, model }) {
   if (!selected) throw new Error('شناسه مدل معتبر نیست.');
   const settings = await getPlatformAiSettings();
   const catalog = settings.model_catalog;
-  const ids = Object.entries(catalog?.by_credential_id || {})
-    .filter(([, models]) => Array.isArray(models) && models.includes(selected))
+  const entry = catalog?.models?.find((item) => item.id === selected);
+  if (!entry || entry.selectable !== true) {
+    return { success: false, note: 'این مدل برای generateContent مناسب نیست یا در فهرست کلیدهای سیستمی وجود ندارد.' };
+  }
+
+  // The cache is indexed credential -> model IDs; derive matching keys from it.
+  const credentialIds = Object.entries(catalog?.by_credential_id || {})
+    .filter(([, modelIds]) => Array.isArray(modelIds) && modelIds.includes(selected))
     .map(([id]) => Number(id));
-  if (!ids.length) return { success: false, note: 'این مدل در فهرست کلیدهای سیستمی ثبت نشده؛ ابتدا فهرست را بروزرسانی کن.' };
+  if (!credentialIds.length) return { success: false, note: 'هیچ کلید سیستمی این مدل را فهرست نکرده است.' };
 
   const result = await pool.query(
     `SELECT id,project_ref,encrypted_secret
@@ -164,7 +192,7 @@ export async function testSystemGeminiModel({ actorId, model }) {
        AND owner_type='system' AND owner_id='platform' AND provider='gemini'
        AND (status='active' OR (status='cooldown' AND cooldown_until <= now()))
      ORDER BY last_used_at NULLS FIRST,id LIMIT 1`,
-    [ids]
+    [credentialIds]
   );
   const credential = result.rows[0];
   if (!credential) return { success: false, note: 'هیچ کلید فعالی برای این مدل وجود ندارد؛ وضعیت کلیدها یا زمان Cooldown را بررسی کن.' };
