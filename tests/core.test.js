@@ -154,6 +154,6 @@ test('Gemini request body combines system instructions and preserves conversatio
     { role: 'user', content: 'One' },
     { role: 'user', content: 'Two' }
   ]);
-  assert.equal(body.systemInstruction.parts[0].text, 'Persona\\n\\nMemory');
+  assert.equal(body.systemInstruction.parts[0].text, 'Persona\n\nMemory');
   assert.deepEqual(body.contents, [{ role: 'user', parts: [{ text: 'One' }, { text: 'Two' }] }]);
 });
