@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS channel_join_links (
   channel_id bigint NOT NULL REFERENCES required_channels(id) ON DELETE CASCADE,
   user_id bigint NOT NULL,
   invite_link text UNIQUE,
+  invite_expires_at timestamptz,
   clicks integer NOT NULL DEFAULT 0 CHECK (clicks >= 0),
   joined_user_id bigint,
   joined_username text,
