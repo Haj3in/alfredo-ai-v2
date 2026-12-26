@@ -84,7 +84,7 @@ test('PostgreSQL integration', { skip }, async (t) => {
     const stats = await channelGate.getChannelStats(channel.id);
     assert.equal(Number(stats[0].clicks), 2);
     assert.equal(stats[0].members, 1);
-    assert.equal(stats[0].members[0].joined_user_id, '300001');
+    assert.equal(stats[0].memberList[0].joined_user_id, '300001');
     const membership = await channelGate.checkChannelMembership(
       { getChatMember: async () => ({ status: 'member' }) }, 200001
     );
