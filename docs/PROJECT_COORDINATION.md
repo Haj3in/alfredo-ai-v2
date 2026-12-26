@@ -691,3 +691,16 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED.
 - **Next:** PR CI را بررسی کن؛ در صورت شکست، پیش از Merge اصلاح شود. پس از Merge، Migration 003 در Altare خودکار اجرا خواهد شد و باید لاگ آن و مسیرهای `/health`، `/setapi` و `/channelstats` بررسی شوند.
 - **Local sync:** پس از Merge و فقط با Working Tree تمیز: `git pull --rebase origin main`.
+
+
+## 2026-12-26T20:30:30.459Z UTC (2026-12-26 22:30:30 EET Europe/Helsinki) — ChatGPT — نتیجه CI برای PR #3
+
+- **Status:** CI PASS; PR OPEN; NOT MERGED; NOT DEPLOYED.
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/3
+- **Head commit:** `4261647df37439bf5a9a2f3886244d22136c6011`.
+- **Tests:** GitHub Actions run `52004358284`, Node.js 24، PostgreSQL 17: `npm run check` موفق؛ **38/38 PASS، 0 FAIL، 0 SKIPPED**. بررسی Syntax همه فایل‌های JS نیز در همان دستور موفق شد.
+- **Fix after first CI attempt:** اجرای اول به‌علت newlineهای escape‌شده در تست `tests/core.test.js` شکست Syntax داشت؛ تست اصلاح شد و اجرای نهایی روی آخرین commit موفق است.
+- **Scope:** اصلاح هدر اعتبارسنجی Gemini و رفتار HTTP 401، Migration 003، مدیریت چند کانال قفل، لینک‌های دعوت رهگیری‌شده، شمارش کلیک و ثبت عضو واقعی از Telegram `chat_member`.
+- **Deploy:** عمداً انجام نشده است. Merge باعث Auto Deploy روی Altare و اجرای Migration 003 روی PostgreSQL زنده می‌شود.
+- **Next:** پیش از Merge، از PostgreSQL در Altare بکاپ قابل بازیابی تهیه و تأیید شود؛ سپس PR #3 بازبینی و Merge شود. پس از Deploy، Migration log، `/health`، ثبت کلید Gemini و آمار یک کانال آزمایشی بررسی شود.
+- **Local sync:** پس از Merge و تنها با Working Tree تمیز: `git pull --rebase origin main`.
