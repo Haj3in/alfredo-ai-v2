@@ -94,7 +94,7 @@ async function ownerAiUnavailableNotice({ userId, chatType, error }) {
     `<b>اقدام بعدی:</b> ${action}`,
     '',
     '<i>کلید API یا متن پیام در این گزارش نمایش داده نمی‌شود.</i>'
-  ].join('\\n');
+  ].join('\n');
 }
 
 async function processAiReply(bot, payload) {
