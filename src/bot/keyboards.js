@@ -42,6 +42,7 @@ export function groupSettingsKeyboard(settings) {
   const state = (value) => value ? 'روشن' : 'خاموش';
   return { inline_keyboard: [
     [{ text: '🎭 پروفایل صحبت', callback_data: 'group:tone_menu' }],
+    [{ text: `🎚 سطح ادب: ${Number(settings.tone_intensity ?? 5)}/5`, callback_data: 'group:intensity_menu' }],
     [{ text: `🧠 حافظه: ${state(settings.memory_enabled)}`, callback_data: 'group:memory_toggle' }],
     [{ text: `🗣 پاسخ‌گویی خودکار: ${state(settings.auto_participation)}`, callback_data: 'group:auto_toggle' }],
     [{ text: `📣 پاسخ به منشن و Reply: ${state(settings.mention_enabled !== false)}`, callback_data: 'group:mention_toggle' }]
@@ -115,5 +116,13 @@ export function ownerTokenCapScopeKeyboard(caps) {
     [{ text: `👤 خصوصی: ${caps.private}`, callback_data: 'owner:tokencap:scope:private' }],
     [{ text: `👥 گروه‌ها: ${caps.group}`, callback_data: 'owner:tokencap:scope:group' }],
     [{ text: '⬅️ پنل مالک', callback_data: 'owner:menu' }]
+  ] };
+}
+
+export function groupToneIntensityKeyboard(selected = 5) {
+  return { inline_keyboard: [
+    [0, 1, 2].map((value) => ({ text: `${Number(selected) === value ? '✅ ' : ''}${value}`, callback_data: `group:intensity:${value}` })),
+    [3, 4, 5].map((value) => ({ text: `${Number(selected) === value ? '✅ ' : ''}${value}`, callback_data: `group:intensity:${value}` })),
+    [{ text: '⬅️ برگشت', callback_data: 'group:settings' }]
   ] };
 }
