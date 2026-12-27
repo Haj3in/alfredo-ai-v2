@@ -266,13 +266,13 @@ async function ownerCommand(ctx, text) {
   const [command, ...parts] = text.trim().split(/\s+/);
   if (command === '/tokencap') {
     const [scope, raw] = parts;
-    if (!['private', 'group'].includes(scope) || !/^\d+$/.test(raw || '')) {
+    if (!['private', 'group'].includes(scope) || !/^\\d+$/.test(raw || '')) {
       const caps = await getAiTokenCaps();
-      return ctx.reply(\`<b>🧮 سقف خروجی فعلی</b>\nخصوصی: <b>\${caps.private}</b>\nگروه: <b>\${caps.group}</b>\n\nفرمت: <code>/tokencap private 512</code> یا <code>/tokencap group 400</code>\`, HTML);
+      return ctx.reply('<b>🧮 سقف خروجی فعلی</b>\\nخصوصی: <b>' + caps.private + '</b>\\nگروه: <b>' + caps.group + '</b>\\n\\nفرمت: <code>/tokencap private 512</code> یا <code>/tokencap group 400</code>', HTML);
     }
     try {
       const caps = await setAiTokenCap(scope, Number(raw));
-      return ctx.reply(\`✅ سقف \${scope === 'private' ? 'خصوصی' : 'گروه'} روی \${caps[scope]} توکن ذخیره شد.\`);
+      return ctx.reply('✅ سقف ' + (scope === 'private' ? 'خصوصی' : 'گروه') + ' روی ' + caps[scope] + ' توکن ذخیره شد.');
     } catch (error) {
       return ctx.reply(esc(error.message), HTML);
     }
