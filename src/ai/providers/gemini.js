@@ -40,7 +40,7 @@ export async function getOutboundNetworkInfo({ fetchImpl = fetch, timeoutMs = 60
     }
 
     const connection = data?.connection || {};
-    const clean = (value, max = 120) => String(value || '').replace(/[\\r\\n<>]/g, ' ').trim().slice(0, max);
+    const clean = (value, max = 120) => String(value || '').replace(/[\r\n<>]/g, ' ').trim().slice(0, max);
     return {
       available: true,
       ip,
