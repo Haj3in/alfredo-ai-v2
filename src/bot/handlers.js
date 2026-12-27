@@ -13,6 +13,7 @@ import { setQuotaExemption, listQuotaExemptions } from '../quotas/exemptions.js'
 import { getUsage } from '../quotas/manager.js';
 import { enqueueJob } from '../queue/repository.js';
 import { userPassesChannelGate, addRequiredChannel, removeRequiredChannel, listRequiredChannels, getChannelStats, recordChannelMemberUpdate, setRequiredChannelEnabled } from './channel-gate.js';
+import { getTelegramChannelButtonUrl } from './channel-links.js';
 import { startKeyboard, toneKeyboard, ownerKeyboard, ownerAiProvidersKeyboard, ownerAiModelsKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard } from './keyboards.js';
 import { esc, HTML } from './html.js';
 import * as T from './texts.js';
@@ -47,8 +48,10 @@ async function sendStart(ctx, botUsername) {
   if (privateChat(ctx) && (!gate.required || gate.joined)) {
     await pool.query('UPDATE users SET onboarding_complete=true WHERE telegram_id=$1', [userId]);
   }
-  const channelUrl = gate.required ? (gate.gate?.channel_url || null) : null;
-  const channelUrls = gate.channels?.map((channel) => ({ url: channel.url, title: channel.title })) || (channelUrl ? [{ url: channelUrl, title: 'کانال اجباری' }] : []);
+  const channelUrl = gate.required ? getTelegramChannelButtonUrl(gate.gate?.channel_url) : null;
+  const channelUrls = gate.channels
+    ? gate.channels.map((channel) => ({ url: getTelegramChannelButtonUrl(channel), title: channel.title })).filter((channel) => channel.url)
+    : (channelUrl ? [{ url: channelUrl, title: 'کانال اجباری' }] : []);
   await ctx.reply(
     T.startText({ name: ctx.from.first_name, needsChannel: gate.required && !gate.joined }),
     { ...HTML, reply_markup: startKeyboard(botUsername, { channelUrls, joined: gate.joined }) }
@@ -59,15 +62,20 @@ async function gatePrivate(ctx) {
   if (!privateChat(ctx) || isPlatformOwner(ctx.from.id, env.ownerId)) return true;
   const gate = await userPassesChannelGate(ctx.api, ctx.from.id);
   if (!gate.required || gate.joined) return true;
-  const channels = gate.channels || (gate.gate?.channel_url ? [{ url: gate.gate.channel_url, title: 'کانال اجباری' }] : []);
+  const channels = gate.channels
+    ? gate.channels.map((channel) => ({ ...channel, url: getTelegramChannelButtonUrl(channel) })).filter((channel) => channel.url)
+    : (() => {
+        const url = getTelegramChannelButtonUrl(gate.gate?.channel_url);
+        return url ? [{ url, title: 'کانال اجباری' }] : [];
+      })();
   const rows = channels.map((channel) => [{ text: `📢 عضویت در ${String(channel.title || 'کانال').slice(0, 35)}`, url: channel.url }]);
   rows.push([{ text: '🔄 بررسی دوباره عضویت', callback_data: 'gate:verify' }]);
-  await ctx.reply(
-    gate.unavailable
+  const gateMessage = !channels.length
+    ? 'قفل عضویت فعال است اما لینک مستقیم کانال معتبر نیست؛ لطفاً با مالک Alfredo تماس بگیر.'
+    : gate.unavailable
       ? 'فعلاً نتونستم عضویتت رو بررسی کنم. مطمئن شو کانال در دسترسه و بعد دوباره امتحان کن.'
-      : 'برای استفاده از Alfredo باید اول عضو کانال رسمی بشی. بعد دکمه بررسی عضویت رو بزن.',
-    { reply_markup: { inline_keyboard: rows } }
-  );
+      : 'برای استفاده از Alfredo باید اول عضو کانال رسمی بشی. بعد دکمه بررسی عضویت رو بزن.';
+  await ctx.reply(gateMessage, { reply_markup: { inline_keyboard: rows } });
   return false;
 }
 
