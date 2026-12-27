@@ -114,20 +114,108 @@ export async function listGeminiModels(apiKey, {
   return allModels;
 }
 
-/**
- * Cheap key check that spends no generation quota.
- */
-export async function verifyGeminiKey(apiKey, { timeoutMs = 10000, fetchImpl = fetch } = {}) {
+function parseGoogleError(body) {
   try {
-    const response = await fetchImpl(MODELS_ENDPOINT, {
+    const payload = JSON.parse(body);
+    const error = payload?.error || {};
+    const details = Array.isArray(error.details) ? error.details : [];
+    const reason = details.map((detail) => detail?.reason || detail?.metadata?.reason).find(Boolean) || '';
+    return {
+      code: String(error.status || reason || ''),
+      message: String(error.message || '').replace(/\\s+/g, ' ').trim().slice(0, 360)
+    };
+  } catch {
+    return { code: '', message: '' };
+  }
+}
+
+function classifyGeminiKeyFailure(httpStatus, body) {
+  const parsed = parseGoogleError(body);
+  const detail = `${parsed.code} ${parsed.message} ${body}`;
+  if (/API_KEY_INVALID|API key not valid|API key expired|API_KEY_EXPIRED/i.test(detail)) return 'invalid';
+  if (httpStatus === 401) return 'unauthorized';
+  if (httpStatus === 403) return 'access_denied';
+  if (httpStatus === 429) return 'rate_limited';
+  if (httpStatus >= 500) return 'service_unavailable';
+  if (httpStatus === 400) return 'request_rejected';
+  return 'unknown';
+}
+
+/**
+ * Validates a Google AI Studio key against the native Gemini Models API.
+ * A 403 means the project/API request was denied, not necessarily that the
+ * key string itself is invalid. The response is structured so the bot can
+ * show the owner the real reason without ever exposing the key.
+ */
+export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = fetch } = {}) {
+  if (!String(apiKey || '').trim()) {
+    return { status: 'invalid', httpStatus: 0, code: 'EMPTY_API_KEY', message: 'کلید خالی است.' };
+  }
+
+  const url = new URL(MODELS_ENDPOINT);
+  url.searchParams.set('pageSize', '1');
+
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      method: 'GET',
       headers: { 'x-goog-api-key': apiKey },
       signal: AbortSignal.timeout(timeoutMs)
     });
-    if (response.ok) return 'valid';
-    return [400, 403].includes(response.status) ? 'invalid' : 'unknown';
-  } catch {
-    return 'unknown';
+  } catch (error) {
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+    return {
+      status: timedOut ? 'timeout' : 'network_error',
+      httpStatus: 0,
+      code: timedOut ? 'TIMEOUT' : 'NETWORK_ERROR',
+      message: timedOut
+        ? 'درخواست به Google Gemini بیش از حد طول کشید.'
+        : 'از سرور Alfredo به Google Gemini اتصال برقرار نشد.'
+    };
   }
+
+  const body = await response.text().catch(() => '');
+  if (!response.ok) {
+    const safeBody = body.replaceAll(apiKey, '[redacted]').slice(0, 500);
+    const parsed = parseGoogleError(safeBody);
+    return {
+      status: classifyGeminiKeyFailure(response.status, safeBody),
+      httpStatus: response.status,
+      code: parsed.code || `HTTP_${response.status}`,
+      message: parsed.message || `Google Gemini پاسخ HTTP ${response.status} برگرداند.`,
+      retryAfterSeconds: getRetryAfterSeconds(response)
+    };
+  }
+
+  let payload;
+  try {
+    payload = body ? JSON.parse(body) : null;
+  } catch {
+    return {
+      status: 'invalid_response',
+      httpStatus: response.status,
+      code: 'INVALID_JSON',
+      message: 'Google پاسخ موفق داد اما قالب فهرست مدل‌ها قابل خواندن نبود.'
+    };
+  }
+
+  if (!Array.isArray(payload?.models)) {
+    return {
+      status: 'invalid_response',
+      httpStatus: response.status,
+      code: 'MODEL_LIST_MISSING',
+      message: 'Google پاسخ داد اما فهرست مدل‌ها در پاسخ وجود نداشت.'
+    };
+  }
+
+  return {
+    status: 'valid',
+    httpStatus: response.status,
+    code: 'OK',
+    modelCount: payload.models.length,
+    selectableCount: payload.models.filter((model) => model?.supportedGenerationMethods?.includes('generateContent')).length,
+    message: 'دسترسی به Gemini API تأیید شد.'
+  };
 }
 
 export async function requestGemini({
