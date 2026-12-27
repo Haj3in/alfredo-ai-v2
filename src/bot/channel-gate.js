@@ -63,7 +63,8 @@ export async function listRequiredChannels() {
   const result = await pool.query(
     `SELECT c.id,c.chat_id,c.title,c.channel_url,c.enabled,
             COALESCE(sum(l.clicks),0)::bigint AS clicks,
-            count(DISTINCT l.joined_user_id)::int AS members
+            count(DISTINCT l.joined_user_id)::int AS members,
+            count(DISTINCT l.user_id)::int AS prompted
        FROM required_channels c
        LEFT JOIN channel_join_links l ON l.channel_id=c.id
       GROUP BY c.id ORDER BY c.id`
@@ -174,6 +175,20 @@ export async function getChannelStats(channelId = null) {
   return rows;
 }
 
+// Join buttons open t.me directly, where Telegram reports no clicks. So we count
+// who was shown the lock, and who was later confirmed as a member.
+async function recordGateResult(channelId, userId, joined) {
+  const query = joined
+    ? `UPDATE channel_join_links SET joined_user_id=user_id,joined_at=now(),updated_at=now()
+        WHERE channel_id=$1 AND user_id=$2 AND joined_user_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM channel_join_links p WHERE p.channel_id=$1 AND p.joined_user_id=$2)`
+    : `INSERT INTO channel_join_links(token,channel_id,user_id) VALUES($3,$1,$2) ON CONFLICT(channel_id,user_id) DO NOTHING`;
+  const params = [Number(channelId), String(userId)];
+  if (!joined) params.push(randomUUID());
+  // Statistics must never block access to the bot.
+  await pool.query(query, params).catch((error) => console.error('[channels] stats update failed', error.message));
+}
+
 export async function checkChannelMembership(api, userId) {
   const channels = await getRequiredChannels();
   if (channels.length) {
@@ -182,7 +197,9 @@ export async function checkChannelMembership(api, userId) {
     for (const channel of channels) {
       try {
         const member = await api.getChatMember(channel.chat_id, Number(userId));
-        if (!isMemberStatus(member)) pending.push({ ...channel, url: getTelegramChannelButtonUrl(channel) });
+        const joined = isMemberStatus(member);
+        if (!joined) pending.push({ ...channel, url: getTelegramChannelButtonUrl(channel) });
+        await recordGateResult(channel.id, userId, joined);
       } catch {
         unavailable = true;
         pending.push({ ...channel, url: getTelegramChannelButtonUrl(channel) });

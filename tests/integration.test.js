@@ -124,6 +124,23 @@ test('PostgreSQL integration', { skip }, async (t) => {
     return { a, b, c };
   };
 
+  await t.test('channel stats count who saw the lock and who then joined, with direct t.me buttons', async () => {
+    const channel = await channelGate.addRequiredChannel({ chatId: '-1009876543210', title: 'Stats', channelUrl: 'https://t.me/stats_channel' });
+    let status = 'left';
+    const api = { getChatMember: async () => ({ status }) };
+    const stats = async () => { const [row] = await channelGate.getChannelStats(channel.id); return [row.prompted, row.members]; };
+    const gate = await channelGate.checkChannelMembership(api, '210001');
+    assert.equal(gate.channels[0].url, 'https://t.me/stats_channel');
+    await channelGate.checkChannelMembership(api, '210001');
+    assert.deepEqual(await stats(), [1, 0]);
+    status = 'member';
+    await channelGate.checkChannelMembership(api, '210001');
+    await channelGate.checkChannelMembership(api, '210001');
+    await channelGate.checkChannelMembership(api, '210002'); // already a member: not attributed
+    assert.deepEqual(await stats(), [1, 1]);
+    await channelGate.removeRequiredChannel(channel.id);
+  });
+
   await t.test('order is own, system, shared; unshared keys are never used', async () => {
     const { a } = await fixture();
     assert.deepEqual((await run({ userId: a })).sent, ['own']);
