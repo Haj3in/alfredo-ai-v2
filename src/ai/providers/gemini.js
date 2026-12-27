@@ -122,7 +122,7 @@ function parseGoogleError(body) {
     const reason = details.map((detail) => detail?.reason || detail?.metadata?.reason).find(Boolean) || '';
     return {
       code: String(error.status || reason || ''),
-      message: String(error.message || '').replace(/\\s+/g, ' ').trim().slice(0, 360)
+      message: String(error.message || '').replace(/\s+/g, ' ').trim().slice(0, 360)
     };
   } catch {
     return { code: '', message: '' };
@@ -239,19 +239,20 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = f
   const errorMessage = String(lastError?.message || 'Gemini generation test failed')
     .replaceAll(apiKey, '[redacted]')
     .slice(0, 420);
-  const mappedStatus = failedStatus === 401 ? 'unauthorized'
-    : failedStatus === 403 ? 'access_denied'
-      : failedStatus === 429 ? 'rate_limited'
-        : lastError?.code === 'TIMEOUT' ? 'timeout'
-          : lastError?.code === 'NETWORK_ERROR' ? 'network_error'
-            : failedStatus >= 500 ? 'service_unavailable'
-              : failedStatus === 404 ? 'model_unavailable'
-                : failedStatus === 400 && /API_KEY_INVALID|API key not valid|API key expired/i.test(errorMessage) ? 'invalid'
+  const invalidGenerationKey = /API_KEY_INVALID|API key not valid|API key expired|API_KEY_EXPIRED/i.test(errorMessage);
+  const mappedStatus = invalidGenerationKey ? 'invalid'
+    : failedStatus === 401 ? 'unauthorized'
+      : failedStatus === 403 ? 'access_denied'
+        : failedStatus === 429 ? 'rate_limited'
+          : lastError?.code === 'TIMEOUT' ? 'timeout'
+            : lastError?.code === 'NETWORK_ERROR' ? 'network_error'
+              : failedStatus >= 500 ? 'service_unavailable'
+                : failedStatus === 404 ? 'model_unavailable'
                   : 'request_rejected';
   return {
     status: mappedStatus,
-    httpStatus: failedStatus,
-    code: lastError?.code || (failedStatus ? `HTTP_${failedStatus}` : 'GENERATION_TEST_FAILED'),
+    httpStatus: invalidGenerationKey ? 400 : failedStatus,
+    code: invalidGenerationKey ? 'INVALID_API_KEY' : lastError?.code || (failedStatus ? `HTTP_${failedStatus}` : 'GENERATION_TEST_FAILED'),
     modelCount: rawModels.length,
     selectableCount: selectable.length,
     message: errorMessage
