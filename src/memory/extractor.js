@@ -2,7 +2,7 @@ import { saveMemory } from './repository.js';
 
 // Deterministic capture of stable, first-person facts. We never infer facts
 // from the assistant's own reply; only the user's actual message is stored.
-const profession = '(?:دانشجو(?:ی)?|دانش.?آموز|حسابدار|برنامه.?نویس|طراح|مهندس|پزشک|دکتر|پرستار|راننده|فروشنده|تاجر|فریلنسر|تریدر|معامله.?گر|مترجم|کارمند|مدیر|معلم|استاد|عکاس|وکیل|آشپز|مکانیک|گرافیست|حسابرس|اقتصاددان|นัก)';
+const profession = '(?:دانشجو(?:ی)?|دانش.?آموز|حسابدار|برنامه.?نویس|طراح|مهندس|پزشک|دکتر|پرستار|راننده|فروشنده|تاجر|فریلنسر|تریدر|معامله.?گر|مترجم|کارمند|مدیر|معلم|استاد|عکاس|وکیل|آشپز|مکانیک|گرافیست|حسابرس|اقتصاددان)';
 const rules = [
   // An explicit request to remember takes priority over all heuristics.
   { category: 'context', re: /(?:یادت\s*(?:باشه|بمونه)|اینو\s*یادت\s*بمونه|این\s*رو\s*یادت\s*باشه|به\s*خاطر\s*بسپار|ذخیره\s*کن|یادداشت\s*کن)\s*[:：،-]?\s*(.{5,400})$/iu },
