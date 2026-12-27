@@ -5,7 +5,7 @@ import { isAddressingAlfredo, shouldQueueGroupAI, resolveGroupInvocation } from 
 import { TONE_PROFILES, normalizeToneProfile, buildPersonalityPrompt } from '../src/personality/profiles.js';
 import { conversationScope } from '../src/memory/scopes.js';
 
-import { verifyGeminiKey, requestGemini, listGeminiModels, buildGeminiRequestBody } from '../src/ai/providers/gemini.js';
+import { verifyGeminiKey, requestGemini, listGeminiModels, buildGeminiRequestBody, geminiRoute } from '../src/ai/providers/gemini.js';
 
 const key = Buffer.alloc(32, 7).toString('base64');
 
@@ -117,6 +117,8 @@ test('native Gemini request converts system and assistant roles and uses generat
   const result = await requestGemini({
     apiKey: 'secret-key',
     model: 'gemini-4-carbon',
+    // The host may have GEMINI_RELAY_* set; this test is about the direct route.
+    route: geminiRoute({}),
     messages: [
       { role: 'system', content: 'You are Alfredo.' },
       { role: 'user', content: 'First question' },
