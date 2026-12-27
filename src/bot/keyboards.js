@@ -2,9 +2,9 @@ import { TONE_PROFILES } from '../personality/profiles.js';
 
 const back = { text: '⬅️ برگشت', callback_data: 'user:start' };
 
-export function startKeyboard(botUsername, { channelUrl = null, channelUrls = [], joined = null } = {}) {
+export function startKeyboard(botUsername, { channelUrl = null, channelUrls = [], joined = null, required = false } = {}) {
   const requiredLinks = channelUrls.length ? channelUrls : (channelUrl ? [{ url: channelUrl, title: 'کانال اجباری' }] : []);
-  if (requiredLinks.length && !joined) return { inline_keyboard: [
+  if ((required || requiredLinks.length > 0) && !joined) return { inline_keyboard: [
     ...requiredLinks.map((channel) => [{ text: `📢 عضویت در ${String(channel.title || 'کانال').slice(0, 35)}`, url: channel.url }]),
     [{ text: '🔄 بررسی عضویت', callback_data: 'gate:verify' }]
   ] };
