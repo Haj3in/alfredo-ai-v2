@@ -73,8 +73,27 @@ export async function markCredentialSuccess(id) {
 
 export async function markCredentialFailure(row, error) {
   const status = Number(error?.status || 0);
-  if ([401, 403].includes(status)) {
+  if (status === 401) {
     await pool.query(`UPDATE api_credentials SET status='invalid', failure_count=failure_count+1, updated_at=now() WHERE id=$1 AND status<>'disabled'`, [row.id]);
+    return;
+  }
+  if (status === 403) {
+    const until = new Date(Date.now() + 60 * 60 * 1000);
+    if (row.provider === 'gemini' && row.project_ref) {
+      await pool.query(
+        `UPDATE api_credentials SET status='cooldown',cooldown_until=$2,
+         failure_count=failure_count+1,updated_at=now()
+         WHERE provider='gemini' AND project_ref=$1 AND status NOT IN ('invalid','disabled')`,
+        [row.project_ref, until]
+      );
+    } else {
+      await pool.query(
+        `UPDATE api_credentials SET status='cooldown',cooldown_until=$2,
+         failure_count=failure_count+1,updated_at=now()
+         WHERE id=$1 AND status NOT IN ('invalid','disabled')`,
+        [row.id, until]
+      );
+    }
     return;
   }
   if (status === 429) {
