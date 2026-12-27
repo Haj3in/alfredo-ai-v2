@@ -62,3 +62,21 @@ test('direct calls bypass auto participation probability and auto calls remain o
   assert.equal(resolveGroupInvocation({ message: { text: 'یک متن طولانی و عادی برای آزمایش مشارکت خودجوش گروهی' }, autoEnabled: true, random: () => 0.01 }), 'auto');
   assert.equal(resolveGroupInvocation({ message: { text: 'یک متن طولانی و عادی برای آزمایش مشارکت خودجوش گروهی' }, autoEnabled: true, random: () => 0.9 }), null);
 });
+
+
+test('short Persian vocatives and long messages beginning with Alfredo are direct calls', () => {
+  for (const text of [
+    'الفردو خوبی؟',
+    'آلفردو خوبی؟',
+    'الفردو این متن طولانی رو کامل بخون و نظرت رو بگو؛ چند پاراگراف توضیح دادم و آخرش هم یک سؤال دارم.',
+    'سلام بچه‌ها، الفردو این موضوع رو از اول تا آخر بررسی کن و بهم بگو کجاش اشتباهه.',
+    'Alfredo خوبی؟'
+  ]) {
+    assert.equal(isAddressingAlfredo({ text }, username, botId), true, text);
+    assert.equal(resolveGroupInvocation({ message: { text }, autoEnabled: false, random: () => 1 }), 'direct', text);
+  }
+});
+
+test('a casual mention of Alfredo inside a sentence is not a direct call', () => {
+  assert.equal(isAddressingAlfredo({ text: 'دیروز با الفردو درباره این پروژه صحبت کردیم.' }, username, botId), false);
+});
