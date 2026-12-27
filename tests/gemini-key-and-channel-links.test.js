@@ -113,3 +113,14 @@ test('mandatory-channel URL validation refuses external, insecure and non-channe
   assert.equal(getTelegramChannelButtonUrl('https://t.me'), null);
   assert.equal(getTelegramChannelButtonUrl('https://telegram.me/example_channel'), 'https://telegram.me/example_channel');
 });
+
+test('mandatory membership remains locked when the saved Telegram URL is malformed', () => {
+  const keyboard = startKeyboard('AlfredoBot', {
+    channelUrls: [],
+    required: true,
+    joined: false
+  });
+  assert.equal(keyboard.inline_keyboard.length, 1);
+  assert.equal(keyboard.inline_keyboard[0][0].callback_data, 'gate:verify');
+  assert.equal(keyboard.inline_keyboard[0][0].url, undefined);
+});
