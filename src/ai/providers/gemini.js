@@ -166,7 +166,7 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = f
       .slice(0, 420);
     const httpMatch = errorMessage.match(/HTTP (\d{3})/i);
     const originalHttpStatus = Number(httpMatch?.[1] || error?.status || 0);
-    const responseBody = errorMessage.replace(/^Gemini model list HTTP \d{3}:\\s*/i, '');
+    const responseBody = errorMessage.replace(/^Gemini model list HTTP \d{3}:\s*/i, '');
     const parsedError = parseGoogleError(responseBody);
     const status = error?.code === 'TIMEOUT' ? 'timeout'
       : error?.code === 'NETWORK_ERROR' ? 'network_error'
