@@ -8,3 +8,4 @@ coverage
 *.zip
 *.bak
 .DS_Store
+relay

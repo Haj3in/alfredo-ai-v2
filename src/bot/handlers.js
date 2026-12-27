@@ -7,7 +7,7 @@ import { saveMemory, listMemories, forgetMemory, clearConversationHistory } from
 import { extractExplicitPrivateMemory } from '../memory/extractor.js';
 import { storeCredential, listCredentials, removeCredential, isPlausibleApiKey } from '../ai/key-pool.js';
 import { isBareGeminiApiKeyMessage } from '../ai/key-input.js';
-import { verifyGeminiKey, getOutboundNetworkInfo } from '../ai/providers/gemini.js';
+import { verifyGeminiKey, getOutboundNetworkInfo, geminiRoute } from '../ai/providers/gemini.js';
 import { setKeySharing, setSharedDailyLimit, sharedPoolOverview } from '../ai/shared-pool.js';
 import { FLAGS, isFeatureEnabled, setFeatureFlag } from '../features/flags.js';
 import { setQuotaExemption, listQuotaExemptions } from '../quotas/exemptions.js';
@@ -208,7 +208,8 @@ async function handleApiKey(ctx, args, verifyKey) {
   }
   if (verdict?.status !== 'valid') {
     let message = geminiKeyVerificationMessage(verdict);
-    if (owner && verdict?.status === 'location_unsupported') {
+    if (owner && geminiRoute().relayed) message += '\n\n🔀 این درخواست از مسیر واسطه (relay) رفت.';
+    else if (owner && verdict?.status === 'location_unsupported') {
       const network = await getOutboundNetworkInfo();
       const networkLines = network.available
         ? [
@@ -235,7 +236,7 @@ async function handleApiKey(ctx, args, verifyKey) {
   try {
     if (owner) {
       const row = await addSystemGeminiKey({ projectId, apiKey: key, model: model || null });
-      return ctx.reply(`<b>✅ دسترسی Gemini API تأیید و کلید ${esc(row.id)} ثبت شد.</b>\n\n<i>همه از این کلید استفاده می‌کنن.</i>`, HTML);
+      return ctx.reply(`<b>✅ دسترسی Gemini API تأیید و کلید ${esc(row.id)} ثبت شد.</b>\n\n<i>همه از این کلید استفاده می‌کنن.</i>${geminiRoute().relayed ? '\n🔀 مسیر: واسطه (relay)' : ''}`, HTML);
     }
     const row = await storeCredential({ ownerType: 'user', ownerId: String(ctx.from.id), key, label: 'Personal API', encryptionKey: env.encryptionKey });
     await ctx.reply(T.keySaved({ id: row.id, verified: true }), HTML);

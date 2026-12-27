@@ -104,6 +104,7 @@ const cleanupTimer = setInterval(() => {
 cleanupTimer.unref?.();
 await app.listen({ host: env.host, port: env.port });
 app.log.info(`Alfredo AI V2 listening on ${env.host}:${env.port}`);
+app.log.info(`Gemini route: ${env.geminiRelayUrl ? 'relay' : 'direct'}`);
 const mode = env.botMode;
 if (mode === 'polling') {
   void bot.start({ onStart: (info) => app.log.info(`Polling as @${info.username}`) });
