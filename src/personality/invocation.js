@@ -55,6 +55,10 @@ export function isAddressingAlfredo(message, botUsername = '', botId = null) {
   const match = BOT_ALIASES.exec(text);
   if (!match) return false;
   const aliasStart = match.index + match[1].length;
+  const alias = text.slice(aliasStart, aliasStart + match[0].length - match[1].length);
+  const suffix = text.slice(aliasStart + alias.length).trimStart();
+  // Avoid treating common food/product phrases such as "Alfredo sauce" as a call.
+  if (/^alfredo$/iu.test(alias) && /^(?:sauce|pasta|pizza|chicken|recipe|cheese)\b/iu.test(suffix)) return false;
   return isNaturalVocative(text, aliasStart);
 }
 
