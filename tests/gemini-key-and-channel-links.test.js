@@ -18,30 +18,40 @@ test('Google AI Studio legacy and AQ API keys are accepted in bare-paste and com
   assert.equal(isBareGeminiApiKeyMessage('not-a-google-key-123456789012345678'), false);
 });
 
-test('Gemini key verification sends the native API key header and only accepts a model-list response', async () => {
+test('Gemini key verification paginates model discovery and tests real generateContent access', async () => {
   const calls = [];
   const result = await verifyGeminiKey(newAiStudioKey, {
     fetchImpl: async (url, options) => {
       calls.push({ url: String(url), options });
-      return new Response(JSON.stringify({
-        models: [{ name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] }]
-      }), { status: 200, headers: { 'content-type': 'application/json' } });
+      const parsed = new URL(String(url));
+      if (options.method === 'POST') {
+        return new Response(JSON.stringify({
+          modelVersion: 'gemini-3.5-flash-lite',
+          candidates: [{ content: { parts: [{ text: 'OK' }] } }],
+          usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 1, totalTokenCount: 3 }
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      const pageToken = parsed.searchParams.get('pageToken');
+      const body = pageToken
+        ? { models: [{ name: 'models/gemini-3.5-flash-lite', baseModelId: 'gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] }] }
+        : { models: [{ name: 'models/embedding-test', baseModelId: 'embedding-test', supportedGenerationMethods: ['embedContent'] }], nextPageToken: 'next-page' };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     }
   });
 
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 3);
   assert.equal(new URL(calls[0].url).pathname, '/v1beta/models');
-  assert.equal(new URL(calls[0].url).searchParams.get('pageSize'), '1');
-  assert.equal(calls[0].options.headers['x-goog-api-key'], newAiStudioKey);
-  assert.equal(calls[0].options.headers.Authorization, undefined);
-  assert.deepEqual(result, {
-    status: 'valid',
-    httpStatus: 200,
-    code: 'OK',
-    modelCount: 1,
-    selectableCount: 1,
-    message: 'دسترسی به Gemini API تأیید شد.'
-  });
+  assert.equal(new URL(calls[0].url).searchParams.get('pageSize'), '100');
+  assert.equal(new URL(calls[1].url).searchParams.get('pageToken'), 'next-page');
+  assert.equal(new URL(calls[2].url).pathname, '/v1beta/models/gemini-3.5-flash-lite:generateContent');
+  for (const call of calls) {
+    assert.equal(call.options.headers['x-goog-api-key'], newAiStudioKey);
+    assert.equal(call.options.headers.Authorization, undefined);
+  }
+  assert.equal(result.status, 'valid');
+  assert.equal(result.model, 'gemini-3.5-flash-lite');
+  assert.equal(result.modelCount, 2);
+  assert.equal(result.selectableCount, 1);
 });
 
 test('Gemini verification distinguishes an invalid key from a denied project', async () => {
