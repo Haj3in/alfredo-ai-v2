@@ -221,13 +221,13 @@ async function handleApiKey(ctx, args, verifyKey) {
             `ISP/سازمان: ${esc(network.isp || network.organization || 'نامشخص')}`,
             `ASN: <code>${esc(network.asn || 'نامشخص')}</code>`,
             '<i>این نتیجه از سرویس مکان‌یابی مستقل است و ممکن است با تشخیص مکانی Google فرق داشته باشد.</i>'
-          ].join('\\n')
+          ].join('\n')
         : [
             '',
             '',
             '<b>🌐 اطلاعات خروجی سرور Altare</b>',
             'سرویس تشخیص IP نتوانست اطلاعات شبکه را دریافت کند.'
-          ].join('\\n');
+          ].join('\n');
       message += networkLines;
     }
     return ctx.reply(message, HTML);
