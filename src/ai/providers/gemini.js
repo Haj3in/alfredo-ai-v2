@@ -162,7 +162,7 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = f
     });
   } catch (error) {
     const errorMessage = String(error?.message || 'Gemini model list request failed').replaceAll(apiKey, '[redacted]').slice(0, 420);
-    const originalHttpStatus = Number(errorMessage.match(/HTTP (\\d{3})/i)?.[1] || error?.status || 0);
+    const originalHttpStatus = Number(errorMessage.match(/HTTP (\d{3})/i)?.[1] || error?.status || 0);
     const invalidKey = /API_KEY_INVALID|API key not valid|API key expired|API_KEY_EXPIRED/i.test(errorMessage);
     const status = invalidKey ? 'invalid'
       : error?.code === 'TIMEOUT' ? 'timeout'
