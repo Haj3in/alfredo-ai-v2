@@ -13,6 +13,7 @@ export const GROUP_COMMANDS = [
 
 export const OWNER_COMMANDS = [
   { command: 'owner', description: 'پنل مالک' },
+  { command: 'tokencap', description: 'سقف توکن خروجی خصوصی و گروه' },
   { command: 'start', description: 'منو' },
   { command: 'unlimited', description: 'معافیت از سهمیه شخصی' },
   { command: 'geminikey', description: 'کلیدهای سیستمی' },

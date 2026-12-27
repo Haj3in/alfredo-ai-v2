@@ -112,7 +112,7 @@ if (mode === 'polling') {
   const webhookUrl = `${env.publicBaseUrl.replace(/\/$/, '')}/telegram`;
   await bot.api.setWebhook(webhookUrl, {
     secret_token: env.webhookSecret,
-    allowed_updates: ['message', 'callback_query', 'chat_member'],
+    allowed_updates: ['message', 'callback_query', 'chat_member', 'my_chat_member'],
     drop_pending_updates: false,
     max_connections: 40
   });

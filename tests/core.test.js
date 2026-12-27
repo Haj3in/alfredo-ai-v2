@@ -4,6 +4,7 @@ import { encryptSecret, decryptSecret } from '../src/ai/crypto.js';
 import { isAddressingAlfredo, shouldQueueGroupAI, resolveGroupInvocation } from '../src/personality/invocation.js';
 import { TONE_PROFILES, normalizeToneProfile, buildPersonalityPrompt } from '../src/personality/profiles.js';
 import { conversationScope } from '../src/memory/scopes.js';
+import { extractMemoryCandidate } from '../src/memory/extractor.js';
 
 import { verifyGeminiKey, requestGemini, listGeminiModels, buildGeminiRequestBody, geminiRoute } from '../src/ai/providers/gemini.js';
 
@@ -26,6 +27,9 @@ test('Alfredo is detected when directly addressed in Persian or Latin text', () 
   assert.equal(isAddressingAlfredo({ text: 'آلفردو، این کد چرا کار نمی‌کنه؟' }), true);
   assert.equal(isAddressingAlfredo({ text: 'Hey Alfredo, help me' }), true);
   assert.equal(isAddressingAlfredo({ text: 'امروز هوا خوبه' }), false);
+  assert.equal(isAddressingAlfredo({ text: 'الفردو خوبی؟' }), true);
+  assert.equal(isAddressingAlfredo({ text: 'الفردو امروز یه موضوع طولانی دارم که می‌خوام کامل برات توضیح بدم و نظرت رو بدونم' }), true);
+  assert.equal(isAddressingAlfredo({ text: 'سلام الفردو، خوبی؟' }), true);
 });
 
 test('group reply invocation only targets Alfredo and mention routes', () => {
@@ -174,4 +178,19 @@ test('Gemini request body combines system instructions and preserves conversatio
   ]);
   assert.equal(body.systemInstruction.parts[0].text, 'Persona\n\nMemory');
   assert.deepEqual(body.contents, [{ role: 'user', parts: [{ text: 'One' }, { text: 'Two' }] }]);
+});
+
+
+test('explicit durable personal facts are extracted for long-term private memory', () => {
+  assert.deepEqual(extractMemoryCandidate('من دانشجوی حسابداری هستم'), {
+    category: 'context', content: 'من دانشجوی حسابداری هستم'
+  });
+  assert.deepEqual(extractMemoryCandidate('شغلم حسابداریه'), {
+    category: 'context', content: 'شغلم حسابداریه'
+  });
+  assert.deepEqual(extractMemoryCandidate('من در یک شرکت حسابداری کار می‌کنم'), {
+    category: 'context', content: 'من در یک شرکت حسابداری کار می‌کنم'
+  });
+  assert.equal(extractMemoryCandidate('امروز خسته‌ام'), null);
+  assert.equal(extractMemoryCandidate('/start'), null);
 });

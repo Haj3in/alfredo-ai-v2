@@ -970,3 +970,46 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Failure:** `npm run check` در Altare با متغیرهای `GEMINI_RELAY_*` اجرا می‌شود؛ تست مسیر مستقیم در `tests/core.test.js` از محیط می‌خواند و رد می‌شد. نسخهٔ قبلی همچنان در حال اجرا بود.
 - **Fix:** تست، route مستقیم را صریح می‌دهد. کد ربات تغییری نکرد.
 - **Validation:** محلی، ۴۹/۴۹ (بدون integration) با و بدون متغیرهای relay.
+
+
+---
+
+## Change Log — 2026-12-27 (Europe/Helsinki) — ChatGPT — Group interaction recovery (PR pending)
+
+**Branch:** `fix/group-interaction-and-token-caps`
+
+**Scope:** Restore group invocation detection and simplify group settings; add owner-configurable output token caps.
+
+**Changes committed on the feature branch:**
+- Invocation detection now checks Telegram `mention` and `text_mention` entities, reply-to-bot numeric ID, natural Persian/Latin vocatives, and caption entities. Telegram UTF-16 offsets are handled with JavaScript string slicing.
+- Group message intake now handles text and caption-bearing messages rather than text-only updates.
+- Direct mention/reply and automatic participation are separate switches. The legacy `ai_enabled` value is migrated into `mention_enabled` via `004_group_mention_toggle.sql`; automatic participation retains its own opt-in, 7% chance and daily/cooldown controls.
+- Group settings are restricted to the user recorded as the group binder, plus Platform Owner. The group menu exposes profile, politeness intensity, memory, auto participation, and mention/reply controls.
+- `my_chat_member` updates can register the adding administrator as initial group owner without overwriting an existing owner; webhook allowed updates include this update type.
+- Added persistent `global_settings.ai_token_caps` values for private and group output limits, owner menu controls, and `/tokencap private|group N` for custom values. Defaults: private 512, group direct 400; automatic group replies remain capped at 128 or the lower owner-set group cap.
+- Scoped output caps are passed through the queue and orchestrator to Gemini, OpenRouter, and ManageIt; quota reservation estimates use the same effective output cap.
+- Added focused Telegram invocation tests.
+
+**Known operational prerequisite:** For ordinary group messages and automatic participation, Telegram BotFather Privacy Mode must be disabled or the bot must have sufficient group permissions. Mention/reply may still arrive while Privacy Mode is enabled, but normal messages will not.
+
+**Validation status:** Automated CI and live Telegram group test are pending. Do not deploy or merge until CI passes and group behavior is tested in a real test group. No production secrets or database values were changed.
+
+
+### Validation update — 2026-12-27 08:31 Europe/Helsinki
+
+- Renumbered the new schema migration to `004_group_mention_toggle.sql` so it follows the existing migration sequence.
+- Added PostgreSQL integration coverage for independent private/group token caps, persistence, invalid values, owner token-cap menu rendering, and binder-only group setting changes.
+- Corrected two issues found during CI: JavaScript syntax in the username fallback and owner command registration, then adjusted the group settings heading to preserve existing integration expectations.
+- Final GitHub Actions run #53 on the current PR head: **72 passed, 0 failed, 0 skipped** (Node.js 24, PostgreSQL 17).
+- **Not yet performed:** live Telegram group test, BotFather Privacy Mode verification, production deployment. PR #15 remains Draft and unmerged.
+
+
+### Behavior and memory correction — 2026-12-27 09:16 Europe/Helsinki — ChatGPT
+
+- **Unfiltered personality:** Tightened the unfiltered profile: default one-sentence punchline for jokes/banter, direct entry without filler or explaining the joke, and freer natural Persian profanity in friendly banter. Longer answers remain available when the request genuinely needs information or analysis.
+- **Memory capture:** Expanded private-chat automatic extraction for occupation, education, work, interests, preferences, projects, and explicit “remember this” phrasing. Capture is based only on the user's own message; a persistence failure does not produce a false confirmation.
+- **Memory retrieval:** Stable context/project facts are prioritized in the long-term memory context and /memory listing. The system prompt now distinguishes recent conversation history from persisted long-term memories and tells Alfredo not to claim an item is remembered unless it appears in the supplied memory block. Disabled memory is described as disabled, not as an empty store.
+- **Group invocation:** Added Persian spelling variants and natural lead-ins for Alfredo vocatives; added regression cases for “الفردو خوبی؟”, Latin “Alfredo خوبی؟”, long messages beginning with Alfredo, and non-vocative incidental mentions.
+- **Tests:** Added tests/memory-extractor.test.js and expanded tests/group-invocation.test.js. The relevant extraction and invocation cases were manually exercised in Node and passed. The full npm run check suite has not been run on this head; GitHub reports no workflow run/status for the latest commit.
+- **Operational caveat:** If Alfredo still does not receive a plain-text group message such as “الفردو خوبی؟”, verify BotFather /setprivacy is set to Disable (or make Alfredo a group admin). Telegram requires removing and re-adding the bot after changing Privacy Mode. This is a Telegram delivery setting; application code cannot process an update Telegram never sends.
+- **Status:** PR #15 remains Draft and unmerged. No production deployment or database migration was performed.

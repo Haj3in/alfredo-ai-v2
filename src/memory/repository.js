@@ -10,7 +10,7 @@ export async function getMemoryContext(chat, userId) {
     pool.query(`SELECT c.role,c.content,CASE WHEN c.role='user' AND $1='group' THEN COALESCE(NULLIF(u.first_name,''), 'عضو') ELSE NULL END AS speaker_name
        FROM conversations c LEFT JOIN users u ON u.telegram_id=c.user_id
        WHERE c.scope_type=$1 AND c.scope_id=$2 ORDER BY c.created_at DESC,c.id DESC LIMIT 12`, [scope.type, scope.id]),
-    pool.query(`SELECT category, content FROM memories WHERE scope_type=$1 AND scope_id=$2 ORDER BY updated_at DESC LIMIT 12`, [scope.type, scope.id])
+    pool.query(`SELECT category, content FROM memories WHERE scope_type=$1 AND scope_id=$2 ORDER BY CASE category WHEN 'context' THEN 0 WHEN 'group_fact' THEN 0 WHEN 'project' THEN 1 WHEN 'preference' THEN 2 WHEN 'interest' THEN 3 ELSE 4 END, updated_at DESC LIMIT 12`, [scope.type, scope.id])
   ]);
   const memoryText = memories.rows.map((row) => `- [${row.category}] ${row.content}`).join('\n');
   return {
@@ -84,7 +84,7 @@ export async function listMemories(chat, userId) {
   const scope = conversationScope(chat, userId);
   const result = await pool.query(
     `SELECT id, category, content, created_at FROM memories
-     WHERE scope_type=$1 AND scope_id=$2 ORDER BY updated_at DESC LIMIT 30`,
+     WHERE scope_type=$1 AND scope_id=$2 ORDER BY CASE category WHEN 'context' THEN 0 WHEN 'group_fact' THEN 0 WHEN 'project' THEN 1 WHEN 'preference' THEN 2 WHEN 'interest' THEN 3 ELSE 4 END, updated_at DESC LIMIT 30`,
     [scope.type, scope.id]
   );
   return result.rows;

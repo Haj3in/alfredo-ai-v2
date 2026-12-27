@@ -39,10 +39,13 @@ export function toneKeyboard(scope = 'user', selected = 'unfiltered') {
 }
 
 export function groupSettingsKeyboard(settings) {
-  const mark = (value) => (value ? '✅' : '❌');
+  const state = (value) => value ? 'روشن' : 'خاموش';
   return { inline_keyboard: [
-    [{ text: `${mark(settings.ai_enabled)} جواب دادن`, callback_data: 'group:ai_toggle' }, { text: `${mark(settings.auto_participation)} پریدن وسط بحث`, callback_data: 'group:auto_toggle' }],
-    [{ text: `${mark(settings.memory_enabled)} حافظه`, callback_data: 'group:memory_toggle' }, { text: '🎭 لحن', callback_data: 'group:tone_menu' }]
+    [{ text: '🎭 پروفایل صحبت', callback_data: 'group:tone_menu' }],
+    [{ text: `🎚 سطح ادب: ${Number(settings.tone_intensity ?? 5)}/5`, callback_data: 'group:intensity_menu' }],
+    [{ text: `🧠 حافظه: ${state(settings.memory_enabled)}`, callback_data: 'group:memory_toggle' }],
+    [{ text: `🗣 پاسخ‌گویی خودکار: ${state(settings.auto_participation)}`, callback_data: 'group:auto_toggle' }],
+    [{ text: `📣 پاسخ به منشن و Reply: ${state(settings.mention_enabled !== false)}`, callback_data: 'group:mention_toggle' }]
   ] };
 }
 
@@ -54,7 +57,8 @@ export function ownerKeyboard() {
     [{ text: '👥 کاربران', callback_data: 'owner:users' }, { text: '💳 فروش اشتراک', callback_data: 'owner:subscriptions' }],
     [{ text: '💰 تبلیغات', callback_data: 'owner:ads' }, { text: '📣 همگانی', callback_data: 'owner:broadcast' }],
     [{ text: '🔒 قفل کانال', callback_data: 'owner:channel' }, { text: '⚙️ سیستم', callback_data: 'owner:settings' }],
-    [{ text: '🧠 مدل هوش مصنوعی', callback_data: 'owner:models' }]
+    [{ text: '🧠 مدل هوش مصنوعی', callback_data: 'owner:models' }],
+    [{ text: '🧮 سقف توکن پاسخ‌ها', callback_data: 'owner:tokencap:menu' }]
   ] };
 }
 
@@ -92,4 +96,34 @@ export function ownerAiModelsKeyboard(provider, models = [], selectedModel = '',
   rows.push([{ text: '🔄 بروزرسانی فهرست', callback_data: `owner:models:refresh:${provider}` }]);
   rows.push([{ text: '⬅️ انتخاب سرویس دیگر', callback_data: 'owner:models' }]);
   return { inline_keyboard: rows };
+}
+
+export function ownerTokenCapKeyboard(scope, selected = 0) {
+  const values = [128, 256, 400, 512, 700, 1024, 1536, 2048];
+  const rows = [];
+  for (let i = 0; i < values.length; i += 2) {
+    rows.push(values.slice(i, i + 2).map((value) => ({
+      text: `${Number(selected) === value ? '✅ ' : ''}${value.toLocaleString('en-US')}`,
+      callback_data: `owner:tokencap:set:${scope}:${value}`
+    })));
+  }
+  rows.push([{ text: '✍️ مقدار دلخواه با دستور /tokencap', callback_data: 'owner:tokencap:help' }]);
+  rows.push([{ text: '⬅️ برگشت', callback_data: 'owner:tokencap:menu' }]);
+  return { inline_keyboard: rows };
+}
+
+export function ownerTokenCapScopeKeyboard(caps) {
+  return { inline_keyboard: [
+    [{ text: `👤 خصوصی: ${caps.private}`, callback_data: 'owner:tokencap:scope:private' }],
+    [{ text: `👥 گروه‌ها: ${caps.group}`, callback_data: 'owner:tokencap:scope:group' }],
+    [{ text: '⬅️ پنل مالک', callback_data: 'owner:menu' }]
+  ] };
+}
+
+export function groupToneIntensityKeyboard(selected = 5) {
+  return { inline_keyboard: [
+    [0, 1, 2].map((value) => ({ text: `${Number(selected) === value ? '✅ ' : ''}${value}`, callback_data: `group:intensity:${value}` })),
+    [3, 4, 5].map((value) => ({ text: `${Number(selected) === value ? '✅ ' : ''}${value}`, callback_data: `group:intensity:${value}` })),
+    [{ text: '⬅️ برگشت', callback_data: 'group:settings' }]
+  ] };
 }

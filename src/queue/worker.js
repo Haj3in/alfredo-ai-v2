@@ -11,6 +11,7 @@ import { HTML, esc } from '../bot/html.js';
 import { QUOTA_EXCEEDED, AI_UNAVAILABLE } from '../bot/texts.js';
 import { claimJob, completeJob, retryJob, enqueueJob, extendJobLock } from './repository.js';
 import { getUserSettings, getGroupSettings, isBlocked } from '../database/repository.js';
+import { getAiTokenCaps } from '../ai/token-caps.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let broadcastBusy = false;
@@ -105,7 +106,7 @@ async function processAiReply(bot, payload) {
   if (await isBlocked(userId)) return;
   const userSettings = await getUserSettings(userId);
   const groupSettings = chatType === 'private' ? null : await getGroupSettings(chatId);
-  if (chatType !== 'private' && groupSettings?.ai_enabled === false) return;
+  if (chatType !== 'private' && mode === 'direct' && groupSettings?.mention_enabled === false) return;
   if (mode === 'auto' && !(await reserveAutoGroupAttempt(chatId))) return;
 
   const tone = chatType === 'private'
@@ -114,6 +115,10 @@ async function processAiReply(bot, payload) {
   const personality = buildPersonalityPrompt({ ...tone, displayName: 'Alfredo' });
   const memoryEnabled = chatType === 'private' || groupSettings?.memory_enabled !== false;
   const messages = await buildConversationMessages({ chat: message.chat, userId, userText: messageText, personality, memoryEnabled });
+  const tokenCaps = await getAiTokenCaps();
+  const maxOutputTokens = chatType === 'private' ? tokenCaps.private : (mode === 'auto' ? Math.min(tokenCaps.group, 128) : tokenCaps.group);
+  // Match Stage 35's Gemini-only group limits; private chats and hosted providers keep their existing caps.
+  const geminiMaxOutputTokens = chatType === 'private' ? null : (mode === 'auto' ? 128 : 450);
   if (mode === 'auto') messages.push({ role: 'system', content: 'این پیام بدون منشن یا خطاب مستقیم رسیده است. فقط اگر واقعاً نکته مفید، شوخی طبیعی یا پاسخ اجتماعی مناسبی داری جواب بده؛ اگر سکوت بهتر است، دقیقاً فقط [[NO_REPLY]] برگردان و هیچ متن دیگری ننویس.' });
 
   let reservation;
@@ -123,7 +128,7 @@ async function processAiReply(bot, payload) {
       userOverride: userSettings.daily_limit_override,
       groupOverride: groupSettings?.daily_limit_override,
       memberGroupOverride: groupSettings?.member_daily_limit_override,
-      estimatedTokens: Math.ceil(messages.reduce((n, item) => n + String(item.content || '').length, 0) / 4) + env.aiMaxOutputTokens
+      estimatedTokens: Math.ceil(messages.reduce((n, item) => n + String(item.content || '').length, 0) / 4) + Math.max(maxOutputTokens, geminiMaxOutputTokens || 0)
     });
   } catch (error) {
     if (error.code === 'QUOTA_EXCEEDED') {
@@ -135,7 +140,7 @@ async function processAiReply(bot, payload) {
 
   let result;
   try {
-    result = await generateCompletion({ userId, chatId, chatType, messages });
+    result = await generateCompletion({ userId, chatId, chatType, messages, maxOutputTokens, geminiMaxOutputTokens });
   } catch (error) {
     await finishQuota(reservation, { commit: false }).catch(() => {});
     console.error('[ai] provider chain exhausted', { userId, chatId, details: error.details || error.message });

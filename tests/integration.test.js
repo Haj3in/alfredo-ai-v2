@@ -23,6 +23,7 @@ test('PostgreSQL integration', { skip }, async (t) => {
   const { storeCredential } = await import('../src/ai/key-pool.js');
   const { encryptSecret } = await import('../src/ai/crypto.js');
   const { generateCompletion } = await import('../src/ai/orchestrator.js');
+  const { getAiTokenCaps, setAiTokenCap } = await import('../src/ai/token-caps.js');
   const shared = await import('../src/ai/shared-pool.js');
   const flags = await import('../src/features/flags.js');
   const quotas = await import('../src/quotas/manager.js');
@@ -55,7 +56,7 @@ test('PostgreSQL integration', { skip }, async (t) => {
     await migrate();
     const [row] = await q("SELECT status,disabled_reason,encrypted_secret,is_shared FROM api_credentials WHERE provider='openrouter'");
     assert.deepEqual(row, { status: 'disabled', disabled_reason: 'openrouter_retired', encrypted_secret: secret, is_shared: false });
-    assert.equal((await q('SELECT count(*)::int AS n FROM schema_migrations'))[0].n, 3);
+    assert.equal((await q('SELECT count(*)::int AS n FROM schema_migrations'))[0].n, 4);
     assert.equal((await q("SELECT count(*)::int AS n FROM required_channels WHERE chat_id='@legacy_channel'"))[0].n, 1);
     await pool.query("DELETE FROM required_channels WHERE chat_id='@legacy_channel'");
     await pool.query("UPDATE global_settings SET value=jsonb_build_object('enabled',false,'channel_id','@legacy_channel','channel_url','https://t.me/legacy_channel') WHERE key='channel_gate'");
@@ -102,14 +103,16 @@ test('PostgreSQL integration', { skip }, async (t) => {
   // ---- API selection ----
   const run = async (input, failing = {}) => {
     const sent = [];
-    const send = async ({ apiKey }) => {
+    const limits = [];
+    const send = async ({ apiKey, maxTokens }) => {
       const name = apiKey.split('_')[1];
       sent.push(name);
+      limits.push(maxTokens);
       if (failing[name]) throw Object.assign(new Error(`HTTP ${failing[name]}`), { status: failing[name] });
       return { answer: name, model: 'm', inputTokens: 1, outputTokens: 1, totalTokens: 2 };
     };
     const result = await generateCompletion({ chatType: 'private', chatId: input.userId, messages: [], ...input }, { send }).catch((error) => error);
-    return { sent, result };
+    return { sent, limits, result };
   };
   const fixture = async () => {
     await reset();
@@ -135,6 +138,15 @@ test('PostgreSQL integration', { skip }, async (t) => {
     const cooled = await q("SELECT count(*)::int AS n FROM api_credentials WHERE status='cooldown' AND cooldown_until > now()");
     assert.equal(cooled[0].n, 3);
     assert.deepEqual((await run({ userId: a })).sent, []);
+  });
+
+  await t.test('Gemini group requests receive Stage 35 direct and auto token caps', async () => {
+    const { a } = await fixture();
+    const direct = await run({ userId: a, chatId: '-100900', chatType: 'group', maxOutputTokens: 400, geminiMaxOutputTokens: 450 });
+    assert.deepEqual(direct.limits, [450]);
+    await pool.query("UPDATE api_credentials SET status='active', cooldown_until=NULL");
+    const automatic = await run({ userId: a, chatId: '-100900', chatType: 'group', maxOutputTokens: 400, geminiMaxOutputTokens: 128 });
+    assert.deepEqual(automatic.limits, [128]);
   });
 
   await t.test('group requests use group key, system, then shared keys only', async () => {
@@ -320,17 +332,31 @@ test('PostgreSQL integration', { skip }, async (t) => {
     assert.equal((await q('SELECT ads_opt_out FROM users WHERE telegram_id=600001'))[0].ads_opt_out, false);
   });
 
+
+  await t.test('owner token caps persist independently for private and group requests', async () => {
+    await pool.query("DELETE FROM global_settings WHERE key='ai_token_caps'");
+    assert.deepEqual(await getAiTokenCaps(), { private: 512, group: 400 });
+    await setAiTokenCap('private', 1024);
+    await setAiTokenCap('group', 640);
+    assert.deepEqual(await getAiTokenCaps(), { private: 1024, group: 640 });
+    await assert.rejects(setAiTokenCap('group', 2049), /۳۲ تا ۲۰۴۸/);
+  });
+
   await t.test('menus, owner panel and group admin controls render', async () => {
     await reset();
     for (const command of ['/start', '/help', '/settings', '/usage', '/memory', '/geminikey', '/mykeys']) assert.ok(await say(700001, command), command);
     for (const data of ['user:start', 'user:settings', 'user:tone_menu', 'user:apikey_help', 'user:usage', 'user:memory', 'user:forget', 'user:help']) await press(700001, data);
-    for (const id of ['dashboard', 'usage', 'keys', 'shared', 'subscriptions', 'quotas', 'users', 'unlimited', 'ads', 'broadcast', 'channel', 'settings']) assert.ok(await press(Number(OWNER), `owner:${id}`), id);
+    for (const id of ['dashboard', 'usage', 'keys', 'shared', 'subscriptions', 'quotas', 'users', 'unlimited', 'ads', 'broadcast', 'channel', 'settings', 'tokencap:menu']) assert.ok(await press(Number(OWNER), `owner:${id}`), id);
     const groupChat = { id: -100600, type: 'supergroup', title: 'g' };
     memberStatus = 'administrator';
     await say(700001, '/bind', groupChat);
     assert.match(await say(700001, '/groupsettings', groupChat), /تنظیمات گروه/);
     await press(700001, 'group:ads_toggle', groupChat);
     assert.equal((await q('SELECT ads_enabled FROM group_settings WHERE chat_id=-100600'))[0].ads_enabled, true, 'group ads are no longer a group setting');
+    await press(700001, 'group:mention_toggle', groupChat);
+    assert.equal((await q('SELECT mention_enabled FROM group_settings WHERE chat_id=-100600'))[0].mention_enabled, false);
+    await press(700002, 'group:mention_toggle', groupChat);
+    assert.equal((await q('SELECT mention_enabled FROM group_settings WHERE chat_id=-100600'))[0].mention_enabled, false, 'non-owner cannot change group settings');
     memberStatus = 'member';
     await press(700002, 'group:ai_toggle', groupChat);
     assert.equal((await q('SELECT ai_enabled FROM group_settings WHERE chat_id=-100600'))[0].ai_enabled, true);
