@@ -556,6 +556,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     if (privateChat(ctx)) return ctx.reply('این دستور رو داخل گروه متصل‌شده اجرا کن.');
     const ownerId = await groupOwnerId(ctx.chat.id);
     if (!ownerId) return ctx.reply('اول ادمین گروه باید /bind رو اجرا کنه.');
+    if (String(ctx.from.id) !== String(ownerId) && !isPlatformOwner(ctx.from.id, env.ownerId)) return ctx.reply('فقط کسی که Alfredo رو به این گروه متصل کرده می‌تونه تنظیماتش رو تغییر بده.');
     const settings = await getGroupSettings(ctx.chat.id);
     await ctx.reply(groupText(settings), { ...HTML, reply_markup: groupSettingsKeyboard(settings) });
   });
@@ -750,7 +751,6 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     if (privateChat(ctx)) return ctx.answerCallbackQuery({ text: 'این تنظیم مخصوص گروه است.' });
     const boundOwner = await groupOwnerId(ctx.chat.id);
     if (!boundOwner) return ctx.answerCallbackQuery({ text: 'این گروه هنوز به Alfredo متصل نشده؛ /bind را اجرا کن.', show_alert: true });
-    const member = await ctx.api.getChatMember(ctx.chat.id, ctx.from.id).catch(() => null);
     if (String(ctx.from.id) !== String(boundOwner) && !isPlatformOwner(ctx.from.id, env.ownerId)) return ctx.answerCallbackQuery({ text: 'فقط مالک اتصال گروه اجازه تغییر تنظیمات را دارد.', show_alert: true });
     const [, action, value] = ctx.callbackQuery.data.split(':');
     const render = async () => {
@@ -761,16 +761,16 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     if (action === 'tone_menu') {
       await ctx.answerCallbackQuery();
       const settings = await getGroupSettings(ctx.chat.id);
-      return ctx.editMessageText('<b>🎭 ادبیات گروه رو انتخاب کن:</b>', { ...HTML, reply_markup: toneKeyboard('group', settings.tone_profile) });
+      return ctx.editMessageText('<b>🎭 پروفایل صحبت گروه رو انتخاب کن:</b>', { ...HTML, reply_markup: toneKeyboard('group', settings.tone_profile) });
     }
     if (action === 'tone') {
       await pool.query('UPDATE group_settings SET tone_profile=$2,updated_at=now() WHERE chat_id=$1', [ctx.chat.id, normalizeToneProfile(value)]);
-      await ctx.answerCallbackQuery({ text: 'ادبیات گروه ذخیره شد ✅' });
+      await ctx.answerCallbackQuery({ text: 'پروفایل صحبت گروه ذخیره شد ✅' });
       return render();
     }
     // Column names come from this fixed map, never from callback data.
     const toggles = {
-      auto_toggle: ['auto_participation', 'مشارکت خودجوش'], ai_toggle: ['ai_enabled', 'پاسخ AI'],
+      auto_toggle: ['auto_participation', 'پاسخ‌گویی خودکار'], mention_toggle: ['mention_enabled', 'پاسخ به منشن و Reply'],
       memory_toggle: ['memory_enabled', 'حافظه گروه']
     };
     if (!Object.hasOwn(toggles, action)) return ctx.answerCallbackQuery();
@@ -915,11 +915,28 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     await recordChannelMemberUpdate(ctx.update).catch((error) => console.error('[channels] join attribution failed', error.message));
   });
 
-  bot.on('message:text', async (ctx) => {
-    if (isBareGeminiApiKeyMessage(ctx.message.text)) return handleApiKey(ctx, ctx.message.text, verifyKey);
-    if (ctx.message.text.startsWith('/')) return;
-    const id = await ensureUser(ctx.from);
-    if (ctx.chat.type === 'private') return handlePrivateText(ctx, ctx.message.text);
-    return handleGroupText(ctx, ctx.message.text, bot.botInfo);
+  bot.on('my_chat_member', async (ctx) => {
+    const update = ctx.update.my_chat_member;
+    const chat = update?.chat;
+    const actor = update?.from;
+    const status = update?.new_chat_member?.status;
+    if (!chat || !actor || !['group', 'supergroup'].includes(chat.type) || !['member', 'administrator'].includes(status)) return;
+    await ensureUser(actor);
+    await ensureGroup(chat);
+    if (await groupOwnerId(chat.id)) return;
+    const actorMember = await ctx.api.getChatMember(chat.id, actor.id).catch(() => null);
+    if (!actorMember || !['creator', 'administrator'].includes(actorMember.status)) return;
+    await pool.query('UPDATE telegram_groups SET group_owner_user_id=$2,updated_at=now() WHERE chat_id=$1 AND group_owner_user_id IS NULL', [chat.id, actor.id]);
+    await pool.query("INSERT INTO group_members(chat_id,user_id,role) VALUES($1,$2,'group_owner') ON CONFLICT(chat_id,user_id) DO NOTHING", [chat.id, actor.id]);
+  });
+
+  bot.on('message', async (ctx) => {
+    const text = String(ctx.message.text ?? ctx.message.caption ?? '');
+    if (!text.trim()) return;
+    if (ctx.message.text && isBareGeminiApiKeyMessage(ctx.message.text)) return handleApiKey(ctx, ctx.message.text, verifyKey);
+    if (ctx.message.text?.startsWith('/')) return;
+    await ensureUser(ctx.from);
+    if (ctx.chat.type === 'private') return handlePrivateText(ctx, text);
+    return handleGroupText(ctx, text, bot.botInfo);
   });
 }
