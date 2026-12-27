@@ -264,7 +264,20 @@ async function ownerCommand(ctx, text) {
   }
   if (!isPlatformOwner(ctx.from.id, env.ownerId)) return ctx.reply('⛔ این پنل فقط برای مالک اصلی Alfredo فعاله.');
   const [command, ...parts] = text.trim().split(/\s+/);
-  if (command === '/tokencap') {\n    const [scope, raw] = parts;\n    if (!['private', 'group'].includes(scope) || !/^\\d+$/.test(raw || '')) {\n      const caps = await getAiTokenCaps();\n      return ctx.reply(`<b>🧮 سقف خروجی فعلی</b>\\nخصوصی: <b>${caps.private}</b>\\nگروه: <b>${caps.group}</b>\\n\\nفرمت: <code>/tokencap private 512</code> یا <code>/tokencap group 400</code>`, HTML);\n    }\n    try { const caps = await setAiTokenCap(scope, Number(raw)); return ctx.reply(`✅ سقف ${scope === 'private' ? 'خصوصی' : 'گروه'} روی ${caps[scope]} توکن ذخیره شد.`); }\n    catch (error) { return ctx.reply(esc(error.message), HTML); }\n  }\n  if (command === '/owner') {
+  if (command === '/tokencap') {
+    const [scope, raw] = parts;
+    if (!['private', 'group'].includes(scope) || !/^\d+$/.test(raw || '')) {
+      const caps = await getAiTokenCaps();
+      return ctx.reply(\`<b>🧮 سقف خروجی فعلی</b>\nخصوصی: <b>\${caps.private}</b>\nگروه: <b>\${caps.group}</b>\n\nفرمت: <code>/tokencap private 512</code> یا <code>/tokencap group 400</code>\`, HTML);
+    }
+    try {
+      const caps = await setAiTokenCap(scope, Number(raw));
+      return ctx.reply(\`✅ سقف \${scope === 'private' ? 'خصوصی' : 'گروه'} روی \${caps[scope]} توکن ذخیره شد.\`);
+    } catch (error) {
+      return ctx.reply(esc(error.message), HTML);
+    }
+  }
+  if (command === '/owner') {
     const dash = await ownerDashboard();
     return ctx.reply(T.ownerDashboardText(dash), { ...HTML, reply_markup: ownerKeyboard() });
   }
