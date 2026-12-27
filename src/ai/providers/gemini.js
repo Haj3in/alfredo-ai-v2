@@ -185,7 +185,7 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = f
   const selectable = rawModels
     .filter((model) => Array.isArray(model?.supportedGenerationMethods) && model.supportedGenerationMethods.includes('generateContent'))
     .map((model) => ({
-      id: String(model.baseModelId || model.name || '').replace(/^models\\//i, ''),
+      id: String(model.baseModelId || model.name || '').replace(/^models\//i, ''),
       name: String(model.displayName || model.baseModelId || model.name || '')
     }))
     .filter((model) => /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(model.id));
