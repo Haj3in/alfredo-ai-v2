@@ -34,7 +34,7 @@ export async function getUserSettings(userId) {
 
 export async function getGroupSettings(chatId) {
   const result = await pool.query('SELECT * FROM group_settings WHERE chat_id=$1', [chatId]);
-  return result.rows[0] || { tone_profile: 'unfiltered', tone_intensity: 5, ai_enabled: true, auto_participation: false, memory_enabled: true, ads_enabled: true };
+  return result.rows[0] || { tone_profile: 'unfiltered', tone_intensity: 5, mention_enabled: true, auto_participation: false, memory_enabled: true, ads_enabled: true };
 }
 
 export async function isBlocked(userId) {
