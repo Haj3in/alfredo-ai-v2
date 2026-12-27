@@ -84,7 +84,7 @@ export async function listMemories(chat, userId) {
   const scope = conversationScope(chat, userId);
   const result = await pool.query(
     `SELECT id, category, content, created_at FROM memories
-     WHERE scope_type=$1 AND scope_id=$2 ORDER BY updated_at DESC LIMIT 30`,
+     WHERE scope_type=$1 AND scope_id=$2 ORDER BY CASE category WHEN 'context' THEN 0 WHEN 'group_fact' THEN 0 WHEN 'project' THEN 1 WHEN 'preference' THEN 2 WHEN 'interest' THEN 3 ELSE 4 END, updated_at DESC LIMIT 30`,
     [scope.type, scope.id]
   );
   return result.rows;
