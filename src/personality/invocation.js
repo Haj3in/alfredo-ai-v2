@@ -36,13 +36,12 @@ function hasTelegramMention(message, botUsername, botId) {
   for (const entity of entities) {
     if (entity.type === 'text_mention' && botId && String(entity.user?.id || '') === String(botId)) return true;
     if (entity.type !== 'mention' || !username) continue;
-    // Telegram entity offsets and lengths are UTF-16 code units; JS slice uses the same units.
+    // Telegram offsets are UTF-16 code units; JS slice uses the same units.
     const token = raw.slice(entity.offset, entity.offset + entity.length);
     if (token.replace(/^@/, '').toLowerCase() === username) return true;
   }
-  // Fallback for clients/updates that omit entities, but only match a complete username token.
   return Boolean(username && /^[a-z0-9_]{5,32}$/i.test(username)
-    && new RegExp(`@\\${username}(?=$|[^a-z0-9_])`, 'i').test(raw));
+    && new RegExp(\`@\${username}(?=$|[^a-z0-9_])\`, 'i').test(raw));
 }
 
 export function isAddressingAlfredo(message, botUsername = '', botId = null) {
@@ -51,11 +50,10 @@ export function isAddressingAlfredo(message, botUsername = '', botId = null) {
   if (botId && String(message?.reply_to_message?.from?.id || '') === String(botId)) return true;
   if (hasTelegramMention(message, botUsername, botId)) return true;
   if (!text) return false;
-  const aliasPattern = /(^|[^\\p{L}\\p{N}_])(الفردو جان|آلفردو جان|الفردو جون|آلفردو جون|الفردو|آلفردو|alfredo ai|alfredo|alfrdo)(?=$|[^\\p{L}\\p{N}_])/iu;
+  const aliasPattern = /(^|[^\p{L}\p{N}_])(الفردو جان|آلفردو جان|الفردو جون|آلفردو جون|الفردو|آلفردو|alfredo ai|alfredo|alfrdo)(?=$|[^\p{L}\p{N}_])/iu;
   const match = aliasPattern.exec(text);
   if (!match) return false;
-  const matchIndex = match.index + match[1].length;
-  return isNaturalVocative(text, matchIndex, match[2].length);
+  return isNaturalVocative(text, match.index + match[1].length, match[2].length);
 }
 
 export function shouldQueueGroupAI(message, botUsername = '', botId = null) {
@@ -67,7 +65,7 @@ export function resolveGroupInvocation({ message, botUsername = '', botId = null
   if (isAddressingAlfredo(message, botUsername, botId)) return 'direct';
   if (!autoEnabled) return null;
   const text = String(message?.text ?? message?.caption ?? '').trim();
-  if (text.length < 24 || text.split(/\\s+/u).length < 5 || /^\\//u.test(text)) return null;
-  if (/(?:فوت(?:\\s+کرد|\\s+شد)?|درگذشت|از\\s+دنیا\\s+رفت|مرگ|تسلیت|خودکشی|خودزنی|بیمارستان|بیماری|سرطان|تصادف|خبر\\s+(?:بد|ناراحت(?:کننده)?)|طلاق|اخراج|آزار|تجاوز|خشونت|سوگ|عزادار|ورشکستگی)/iu.test(text)) return null;
+  if (text.length < 24 || text.split(/\s+/u).length < 5 || /^\//u.test(text)) return null;
+  if (/(?:فوت(?:\s+کرد|\s+شد)?|درگذشت|از\s+دنیا\s+رفت|مرگ|تسلیت|خودکشی|خودزنی|بیمارستان|بیماری|سرطان|تصادف|خبر\s+(?:بد|ناراحت(?:کننده)?)|طلاق|اخراج|آزار|تجاوز|خشونت|سوگ|عزادار|ورشکستگی)/iu.test(text)) return null;
   return random() < 0.07 ? 'auto' : null;
 }
