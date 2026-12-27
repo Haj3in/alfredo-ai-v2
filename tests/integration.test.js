@@ -103,14 +103,16 @@ test('PostgreSQL integration', { skip }, async (t) => {
   // ---- API selection ----
   const run = async (input, failing = {}) => {
     const sent = [];
-    const send = async ({ apiKey }) => {
+    const limits = [];
+    const send = async ({ apiKey, maxTokens }) => {
       const name = apiKey.split('_')[1];
       sent.push(name);
+      limits.push(maxTokens);
       if (failing[name]) throw Object.assign(new Error(`HTTP ${failing[name]}`), { status: failing[name] });
       return { answer: name, model: 'm', inputTokens: 1, outputTokens: 1, totalTokens: 2 };
     };
     const result = await generateCompletion({ chatType: 'private', chatId: input.userId, messages: [], ...input }, { send }).catch((error) => error);
-    return { sent, result };
+    return { sent, limits, result };
   };
   const fixture = async () => {
     await reset();
@@ -136,6 +138,15 @@ test('PostgreSQL integration', { skip }, async (t) => {
     const cooled = await q("SELECT count(*)::int AS n FROM api_credentials WHERE status='cooldown' AND cooldown_until > now()");
     assert.equal(cooled[0].n, 3);
     assert.deepEqual((await run({ userId: a })).sent, []);
+  });
+
+  await t.test('Gemini group requests receive Stage 35 direct and auto token caps', async () => {
+    const { a } = await fixture();
+    const direct = await run({ userId: a, chatId: '-100900', chatType: 'group', maxOutputTokens: 400, geminiMaxOutputTokens: 450 });
+    assert.deepEqual(direct.limits, [450]);
+    await pool.query("UPDATE api_credentials SET status='active', cooldown_until=NULL");
+    const automatic = await run({ userId: a, chatId: '-100900', chatType: 'group', maxOutputTokens: 400, geminiMaxOutputTokens: 128 });
+    assert.deepEqual(automatic.limits, [128]);
   });
 
   await t.test('group requests use group key, system, then shared keys only', async () => {
