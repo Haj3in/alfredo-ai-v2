@@ -5,7 +5,7 @@ import { isPlatformOwner } from '../auth/roles.js';
 import { resolveGroupInvocation } from '../personality/invocation.js';
 import { saveMemory, listMemories, forgetMemory, clearConversationHistory } from '../memory/repository.js';
 import { extractExplicitPrivateMemory } from '../memory/extractor.js';
-import { storeCredential, listCredentials, removeCredential, isPlausibleApiKey } from '../ai/key-pool.js';
+import { storeCredential, listCredentials, removeCredential, isPlausibleApiKey, isBareGeminiApiKeyMessage } from '../ai/key-pool.js';
 import { verifyGeminiKey } from '../ai/providers/gemini.js';
 import { setKeySharing, setSharedDailyLimit, sharedPoolOverview } from '../ai/shared-pool.js';
 import { FLAGS, isFeatureEnabled, setFeatureFlag } from '../features/flags.js';
@@ -134,9 +134,33 @@ async function handleGroupText(ctx, text, botInfo) {
   await ctx.replyWithChatAction('typing').catch(() => {});
 }
 
-// A command carrying a key (not "/geminikey list|remove"), or a bare pasted Google key.
+// A command carrying a key (not "/geminikey list|remove"), or a bare pasted Google AI Studio key.
 const KEY_COMMAND = /^\/(?:setapi|setapikey|setopenrouter|setgroupapikey|geminikey)(?:@\w+)?\s+(?!(?:list|remove)(?:\s|$))\S/i;
-const BARE_KEY = /^\s*(?:AIza[\w-]{30,}|AQ\.[\w-]{30,})\s*$/;
+
+function geminiKeyVerificationMessage(verdict) {
+  const status = String(verdict?.status || 'unknown');
+  const httpStatus = Number(verdict?.httpStatus || 0);
+  const code = String(verdict?.code || (httpStatus ? `HTTP_${httpStatus}` : status));
+  const detail = verdict?.message ? `\n\n<i>${esc(verdict.message)}</i>` : '';
+  const guidance = {
+    invalid: 'این مقدار از نظر Google یک API Key معتبر شناخته نشد. کلید را دوباره از صفحه API Keys در Google AI Studio کپی کن.',
+    unauthorized: 'Google احراز هویت را نپذیرفت. کلید را بدون فاصله و نقل‌قول دوباره کپی کن؛ کلید تازه‌ساخته‌شده ممکن است تا حدود یک دقیقه برای فعال‌شدن زمان بخواهد.',
+    access_denied: 'Google درخواست را به‌دلیل دسترسی پروژه یا محدودیت API رد کرد؛ این پاسخ به‌تنهایی ثابت نمی‌کند رشتهٔ کلید اشتباه است. وضعیت پروژه در AI Studio و محدودیت کلید را بررسی کن.',
+    rate_limited: 'Google به محدودیت درخواست یا سهمیه رسیده است. وضعیت Rate limits پروژه را بررسی کن و بعد دوباره امتحان کن.',
+    timeout: 'اتصال به Google در زمان مجاز پاسخ نداد. کلید ذخیره نشد؛ دوباره امتحان کن.',
+    network_error: 'سرور Alfredo نتوانست به Google وصل شود. این خطا از اعتبار رشتهٔ کلید نتیجه نمی‌گیرد؛ بعداً دوباره امتحان کن.',
+    service_unavailable: 'سرویس Google موقتاً در دسترس نیست. بعداً دوباره امتحان کن.',
+    request_rejected: 'Google درخواست بررسی کلید را نپذیرفت؛ فرمت کلید و پاسخ خطای Google را بررسی کن.',
+    invalid_response: 'پاسخ Google ساختار مورد انتظار را نداشت. بعداً دوباره امتحان کن.'
+  }[status] || 'اتصال به Gemini تأیید نشد. جزئیات پاسخ Google را بررسی کن.';
+  return [
+    '<b>❌ اتصال Gemini تأیید نشد؛ کلید ذخیره نشد.</b>',
+    '',
+    guidance,
+    `\n\nکد تشخیص: <code>${esc(code)}</code>`,
+    detail
+  ].join('');
+}
 
 async function personalKeys(userId) {
   return listCredentials({ ownerType: 'user', ownerId: String(userId), provider: 'gemini' });
@@ -159,15 +183,25 @@ async function handleApiKey(ctx, args, verifyKey) {
   const oldOwnerForm = owner && parts.length > 1;
   const [projectId, key = '', model] = oldOwnerForm ? parts : [null, parts[0]];
   if (!isPlausibleApiKey(key)) return showKeys(ctx);
-  const verdict = await verifyKey(key);
-  if (verdict === 'invalid') return ctx.reply('<b>❌ گوگل این کلید رو قبول نکرد.</b>\n\nدوباره کپیش کن و بفرست.', HTML);
+  let verdict;
+  try {
+    const result = await verifyKey(key);
+    verdict = typeof result === 'string' ? { status: result } : result;
+  } catch (error) {
+    verdict = {
+      status: error?.code === 'TIMEOUT' ? 'timeout' : 'network_error',
+      code: error?.code || 'VERIFY_FAILED',
+      message: 'درخواست بررسی کلید کامل نشد.'
+    };
+  }
+  if (verdict?.status !== 'valid') return ctx.reply(geminiKeyVerificationMessage(verdict), HTML);
   try {
     if (owner) {
       const row = await addSystemGeminiKey({ projectId, apiKey: key, model: model || null });
-      return ctx.reply(`<b>✅ کلید ${esc(row.id)} به ربات وصل شد.</b>\n\n<i>همه از این کلید استفاده می‌کنن.</i>`, HTML);
+      return ctx.reply(`<b>✅ دسترسی Gemini API تأیید و کلید ${esc(row.id)} ثبت شد.</b>\n\n<i>همه از این کلید استفاده می‌کنن.</i>`, HTML);
     }
     const row = await storeCredential({ ownerType: 'user', ownerId: String(ctx.from.id), key, label: 'Personal API', encryptionKey: env.encryptionKey });
-    await ctx.reply(T.keySaved({ id: row.id, verified: verdict === 'valid' }), HTML);
+    await ctx.reply(T.keySaved({ id: row.id, verified: true }), HTML);
   } catch (error) { await ctx.reply(`<b>ثبت کلید انجام نشد.</b>\n${esc(error.message)}`, HTML); }
 }
 
@@ -448,7 +482,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     const isDataControl = /^\/(?:deleteaccount|forget|memory|clearhistory|delapikey|mykeys|shareapi(?:@\w+)?\s+off)(?:@\w+)?(?:\s|$)/i.test(commandText)
       || /^(?:user:delete_account_confirm|user:forget|key:del:\d+)$/.test(ctx.callbackQuery?.data || '');
     // Never leave a key in the chat, even when the request is rejected below.
-    if (KEY_COMMAND.test(commandText) || BARE_KEY.test(commandText)) await ctx.deleteMessage().catch(() => {});
+    if (KEY_COMMAND.test(commandText) || isBareGeminiApiKeyMessage(commandText)) await ctx.deleteMessage().catch(() => {});
     if (!owner && !isDataControl && ctx.from?.id && await isBlocked(ctx.from.id)) {
       if (ctx.callbackQuery) await ctx.answerCallbackQuery({ text: 'دسترسی این حساب غیرفعال شده.', show_alert: true }).catch(() => {});
       else if (!isStart) await ctx.reply('دسترسی این حساب به Alfredo غیرفعال شده.').catch(() => {});
@@ -818,7 +852,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
   });
 
   bot.on('message:text', async (ctx) => {
-    if (BARE_KEY.test(ctx.message.text)) return handleApiKey(ctx, ctx.message.text, verifyKey);
+    if (isBareGeminiApiKeyMessage(ctx.message.text)) return handleApiKey(ctx, ctx.message.text, verifyKey);
     if (ctx.message.text.startsWith('/')) return;
     const id = await ensureUser(ctx.from);
     if (ctx.chat.type === 'private') return handlePrivateText(ctx, ctx.message.text);
