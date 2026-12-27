@@ -15,7 +15,7 @@ import { getUsage } from '../quotas/manager.js';
 import { enqueueJob } from '../queue/repository.js';
 import { userPassesChannelGate, addRequiredChannel, removeRequiredChannel, listRequiredChannels, getChannelStats, recordChannelMemberUpdate, setRequiredChannelEnabled } from './channel-gate.js';
 import { getTelegramChannelButtonUrl } from './channel-links.js';
-import { startKeyboard, toneKeyboard, ownerKeyboard, ownerAiProvidersKeyboard, ownerAiModelsKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard } from './keyboards.js';
+import { startKeyboard, toneKeyboard, ownerKeyboard, ownerAiProvidersKeyboard, ownerAiModelsKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard, ownerTokenCapKeyboard, ownerTokenCapScopeKeyboard } from './keyboards.js';
 import { esc, HTML } from './html.js';
 import * as T from './texts.js';
 import { ownerDashboard, startBroadcast, setChannelGate, setAdCampaign, setQuotaPolicy, addSystemGeminiKey, listSystemGeminiKeys, deleteSystemGeminiKey } from '../admin/owner-service.js';
@@ -23,6 +23,7 @@ import { getPlatformAiSelection, setPlatformAiModel } from '../ai/model-settings
 import { testSystemGeminiModel } from '../ai/model-catalog.js';
 import { AI_PROVIDERS, getProviderModelCatalog, refreshProviderModelCatalog, testHostedProviderModel } from '../ai/model-picker.js';
 import { TONE_PROFILES, normalizeToneProfile } from '../personality/profiles.js';
+import { getAiTokenCaps, setAiTokenCap } from '../ai/token-caps.js';
 
 const privateChat = (ctx) => ctx.chat?.type === 'private';
 const queueNoticeAt = new Map();
@@ -263,7 +264,7 @@ async function ownerCommand(ctx, text) {
   }
   if (!isPlatformOwner(ctx.from.id, env.ownerId)) return ctx.reply('⛔ این پنل فقط برای مالک اصلی Alfredo فعاله.');
   const [command, ...parts] = text.trim().split(/\s+/);
-  if (command === '/owner') {
+  if (command === '/tokencap') {\n    const [scope, raw] = parts;\n    if (!['private', 'group'].includes(scope) || !/^\\d+$/.test(raw || '')) {\n      const caps = await getAiTokenCaps();\n      return ctx.reply(`<b>🧮 سقف خروجی فعلی</b>\\nخصوصی: <b>${caps.private}</b>\\nگروه: <b>${caps.group}</b>\\n\\nفرمت: <code>/tokencap private 512</code> یا <code>/tokencap group 400</code>`, HTML);\n    }\n    try { const caps = await setAiTokenCap(scope, Number(raw)); return ctx.reply(`✅ سقف ${scope === 'private' ? 'خصوصی' : 'گروه'} روی ${caps[scope]} توکن ذخیره شد.`); }\n    catch (error) { return ctx.reply(esc(error.message), HTML); }\n  }\n  if (command === '/owner') {
     const dash = await ownerDashboard();
     return ctx.reply(T.ownerDashboardText(dash), { ...HTML, reply_markup: ownerKeyboard() });
   }
@@ -421,7 +422,14 @@ async function ownerCommand(ctx, text) {
   }
 }
 
-const groupText = (settings) => T.groupSettingsText({ toneLabel: TONE_PROFILES[settings.tone_profile]?.label || 'نامشخص' });
+const groupText = (settings) => [
+  '<b>⚙️ تنظیمات Alfredo در این گروه</b>',
+  '',
+  `🎭 پروفایل صحبت: <b>${esc(TONE_PROFILES[settings.tone_profile]?.label || 'نامشخص')}</b>`,
+  `🧠 حافظه گروه: <b>${settings.memory_enabled ? 'روشن' : 'خاموش'}</b>`,
+  `🗣 پاسخ‌گویی خودکار: <b>${settings.auto_participation ? 'روشن' : 'خاموش'}</b>`,
+  `📣 پاسخ به منشن و Reply: <b>${settings.mention_enabled !== false ? 'روشن' : 'خاموش'}</b>`
+].join('\\n');
 
 async function sharedPoolText(actorId) {
   const { enabled, defaultLimit, rows } = await sharedPoolOverview({ actorId });
@@ -690,7 +698,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     const u = result.rows[0];
     return ctx.reply(`<b>👤 ${esc(u.first_name || '-')}</b> ${u.username ? `@${esc(u.username)}` : ''}\n\nID: <code>${esc(u.telegram_id)}</code>\nوضعیت: ${u.is_blocked ? 'مسدود' : 'فعال'}\nشروع: ${esc(new Date(u.started_at).toISOString())}\nآخرین فعالیت: ${esc(new Date(u.last_seen_at).toISOString())}`, HTML);
   });
-  bot.command('owner', (ctx) => ownerCommand(ctx, '/owner'));
+  bot.command('owner', (ctx) => ownerCommand(ctx, '/owner'));\n  bot.command('tokencap', (ctx) => ownerCommand(ctx, `/tokencap ${ctx.match || ''}`));
   bot.command('broadcast', (ctx) => ownerCommand(ctx, `/broadcast ${ctx.match || ''}`));
   bot.command('broadcastgroups', (ctx) => ownerCommand(ctx, `/broadcastgroups ${ctx.match || ''}`));
   bot.command('broadcastcancel', (ctx) => ownerCommand(ctx, `/broadcastcancel ${ctx.match || ''}`));
@@ -743,7 +751,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     const boundOwner = await groupOwnerId(ctx.chat.id);
     if (!boundOwner) return ctx.answerCallbackQuery({ text: 'این گروه هنوز به Alfredo متصل نشده؛ /bind را اجرا کن.', show_alert: true });
     const member = await ctx.api.getChatMember(ctx.chat.id, ctx.from.id).catch(() => null);
-    if (!member || !['creator', 'administrator'].includes(member.status)) return ctx.answerCallbackQuery({ text: 'فقط ادمین گروه اجازه تغییر تنظیمات را دارد.', show_alert: true });
+    if (String(ctx.from.id) !== String(boundOwner) && !isPlatformOwner(ctx.from.id, env.ownerId)) return ctx.answerCallbackQuery({ text: 'فقط مالک اتصال گروه اجازه تغییر تنظیمات را دارد.', show_alert: true });
     const [, action, value] = ctx.callbackQuery.data.split(':');
     const render = async () => {
       const settings = await getGroupSettings(ctx.chat.id);
@@ -793,6 +801,24 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       return ctx.editMessageText(body, { ...HTML, reply_markup: replyMarkup });
     };
     if (action === 'menu') return show(T.ownerDashboardText(await ownerDashboard()));
+    if (action === 'tokencap') {
+      const caps = await getAiTokenCaps();
+      if (data === 'owner:tokencap:menu') return show('<b>🧮 سقف خروجی AI</b>\\n\\nمقدار مستقل برای پاسخ‌های خصوصی و گروهی انتخاب کن. این سقف حداکثر توکن خروجی هر درخواست است، نه سهمیه روزانه.', ownerTokenCapScopeKeyboard(caps));
+      if (data === 'owner:tokencap:help') return show('برای مقدار دلخواه از این دستور استفاده کن:\\n<code>/tokencap private 512</code>\\n<code>/tokencap group 400</code>\\n\\nمحدوده مجاز: ۳۲ تا ۲۰۴۸ توکن.');
+      const scopeMatch = data.match(/^owner:tokencap:scope:(private|group)$/);
+      if (scopeMatch) {
+        const scope = scopeMatch[1];
+        const label = scope === 'private' ? 'خصوصی' : 'گروه‌ها';
+        return show(`<b>🧮 سقف خروجی ${label}</b>\\n\\nمقدار فعلی: <b>${caps[scope]}</b>\\nمقدار جدید را انتخاب کن:`, ownerTokenCapKeyboard(scope, caps[scope]));
+      }
+      const setMatch = data.match(/^owner:tokencap:set:(private|group):(\\d+)$/);
+      if (setMatch) {
+        const [, scope, raw] = setMatch;
+        const updated = await setAiTokenCap(scope, Number(raw));
+        const label = scope === 'private' ? 'خصوصی' : 'گروه‌ها';
+        return show(`✅ سقف خروجی ${label} روی <b>${updated[scope]}</b> توکن ذخیره شد.`, ownerTokenCapScopeKeyboard(updated));
+      }
+    }
     if (action === 'models' && data === 'owner:models') {
       const screen = await ownerAiProvidersScreen();
       return show(screen.text, screen.keyboard);
