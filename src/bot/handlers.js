@@ -840,7 +840,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
         const label = scope === 'private' ? 'خصوصی' : 'گروه‌ها';
         return show(`<b>🧮 سقف خروجی ${label}</b>\n\nمقدار فعلی: <b>${caps[scope]}</b>\nمقدار جدید را انتخاب کن:`, ownerTokenCapKeyboard(scope, caps[scope]));
       }
-      const setMatch = data.match(/^owner:tokencap:set:(private|group):(\\d+)$/);
+      const setMatch = data.match(/^owner:tokencap:set:(private|group):(\d+)$/);
       if (setMatch) {
         const [, scope, raw] = setMatch;
         const updated = await setAiTokenCap(scope, Number(raw));
