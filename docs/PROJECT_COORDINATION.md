@@ -954,3 +954,12 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Regression tests:** Added successful geo-response parsing and safe-unavailable handling. CI required before merge.
 - **Deploy:** Not deployed until PR passes and Altare's Live commit is confirmed.
 - **Security:** The previously pasted key remains compromised and must be revoked. Do not copy it into Altare, GitHub or diagnostics. A newly generated key should be entered only in Alfredo private chat after deployment.
+
+
+## 2026-12-27T04:45:34Z (2026-12-27, 06:45:34 Europe/Helsinki) — Claude — واسطهٔ اختیاری Gemini (Cloudflare relay)
+
+- **Evidence:** تست مستقل A/B: models و generateContent از Cloudflare هر دو 200 (B با cf-placement=remote-IAD). ثبت کلید از Altare (23.109.214.189, AS7979) همچنان FAILED_PRECONDITION. فرض: همان کلید تازه. علت محتمل: مسیر خروجی Altare.
+- **Change:** پوشهٔ `relay/` (Worker محدود با توکن، بدون log)؛ متغیرهای `GEMINI_RELAY_URL` و `GEMINI_RELAY_TOKEN`. خالی = رفتار قبلی. بدون migration.
+- **Untested:** مسیر واقعی Altare → relay → Google هنوز آزمایش نشده.
+- **Risk:** کلید و متن چت از Worker عبور می‌کند؛ محدودیت منطقه‌ای شرایط استفادهٔ Google برطرف نمی‌شود.
+- **Status:** PR باز، بدون merge تا تأیید حسین.

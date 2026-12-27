@@ -1,7 +1,21 @@
+import { env } from '../../config/env.js';
 import { ProviderError } from './chat-completions.js';
 
-const MODELS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
+const GOOGLE_ORIGIN = 'https://generativelanguage.googleapis.com';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+
+/** Direct to Google by default; through our relay only when both settings exist. */
+export function geminiRoute({ geminiRelayUrl, geminiRelayToken } = env) {
+  const relayed = Boolean(geminiRelayUrl && geminiRelayToken);
+  const origin = relayed ? geminiRelayUrl.replace(/\/+$/, '') : GOOGLE_ORIGIN;
+  return {
+    relayed,
+    modelsEndpoint: `${origin}/v1beta/models`,
+    // A redirect would carry the key and relay token to another host.
+    options: relayed ? { redirect: 'error' } : {},
+    headers: relayed ? { 'x-relay-token': geminiRelayToken } : {}
+  };
+}
 
 function getRetryAfterSeconds(response) {
   const header = response.headers.get('retry-after') || '';
@@ -97,13 +111,14 @@ export async function listGeminiModels(apiKey, {
   fetchImpl = fetch,
   timeoutMs = 12000,
   pageSize = 100,
-  maxPages = 30
+  maxPages = 30,
+  route = geminiRoute()
 } = {}) {
   const allModels = [];
   let pageToken = null;
 
   for (let page = 0; page < maxPages; page += 1) {
-    const url = new URL(MODELS_ENDPOINT);
+    const url = new URL(route.modelsEndpoint);
     url.searchParams.set('pageSize', String(pageSize));
     if (pageToken) url.searchParams.set('pageToken', pageToken);
 
@@ -111,7 +126,8 @@ export async function listGeminiModels(apiKey, {
     try {
       response = await fetchImpl(url, {
         method: 'GET',
-        headers: { 'x-goog-api-key': apiKey },
+        headers: { 'x-goog-api-key': apiKey, ...route.headers },
+        ...route.options,
         signal: AbortSignal.timeout(timeoutMs)
       });
     } catch (error) {
@@ -318,7 +334,8 @@ export async function requestGemini({
   messages,
   timeoutMs = 25000,
   maxTokens = 700,
-  fetchImpl = fetch
+  fetchImpl = fetch,
+  route = geminiRoute()
 }) {
   const selectedModel = String(model || DEFAULT_MODEL);
   if (!/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(selectedModel)) {
@@ -330,12 +347,14 @@ export async function requestGemini({
 
   let response;
   try {
-    response = await fetchImpl(`${MODELS_ENDPOINT}/${encodeURIComponent(selectedModel)}:generateContent`, {
+    response = await fetchImpl(`${route.modelsEndpoint}/${encodeURIComponent(selectedModel)}:generateContent`, {
       method: 'POST',
       headers: {
         'x-goog-api-key': apiKey,
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        ...route.headers
       },
+      ...route.options,
       body: JSON.stringify(buildGeminiRequestBody(messages, { maxTokens })),
       signal: AbortSignal.timeout(timeoutMs)
     });

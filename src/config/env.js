@@ -36,6 +36,8 @@ export const env = Object.freeze({
   defaultUserRpm: integer(process.env.DEFAULT_USER_RPM, 8, 0, 1000),
   defaultGroupRpm: integer(process.env.DEFAULT_GROUP_RPM, 24, 0, 2000),
   defaultMemberGroupRpm: integer(process.env.DEFAULT_MEMBER_GROUP_RPM, 5, 0, 1000),
+  geminiRelayUrl: process.env.GEMINI_RELAY_URL || '',
+  geminiRelayToken: process.env.GEMINI_RELAY_TOKEN || '',
   logLevel: process.env.LOG_LEVEL || 'info'
 });
 
@@ -61,6 +63,12 @@ export function validateEnvironment() {
   if (env.publicBaseUrl) {
     try { if (new URL(env.publicBaseUrl).protocol !== 'https:') errors.push('PUBLIC_BASE_URL must use HTTPS'); }
     catch { errors.push('PUBLIC_BASE_URL must be a valid HTTPS URL'); }
+  }
+  if (Boolean(env.geminiRelayUrl) !== Boolean(env.geminiRelayToken)) errors.push('GEMINI_RELAY_URL and GEMINI_RELAY_TOKEN must be configured together');
+  if (env.geminiRelayUrl) {
+    try { if (new URL(env.geminiRelayUrl).protocol !== 'https:') errors.push('GEMINI_RELAY_URL must use HTTPS'); }
+    catch { errors.push('GEMINI_RELAY_URL must be a valid HTTPS URL'); }
+    if (env.geminiRelayToken && env.geminiRelayToken.length < 32) errors.push('GEMINI_RELAY_TOKEN must be at least 32 characters');
   }
   if (errors.length) throw new Error(`Invalid environment:\n- ${errors.join('\n- ')}`);
 }
