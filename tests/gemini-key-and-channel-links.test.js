@@ -74,6 +74,41 @@ test('Gemini verification distinguishes an invalid key from a denied project', a
   assert.notEqual(denied.status, 'invalid');
 });
 
+test('Gemini verification identifies unsupported-region failures without calling the key invalid', async () => {
+  const locationError = {
+    error: {
+      code: 400,
+      status: 'FAILED_PRECONDITION',
+      message: 'User location is not supported for the API use.'
+    }
+  };
+  const listFailure = await verifyGeminiKey(newAiStudioKey, {
+    fetchImpl: async () => new Response(JSON.stringify(locationError), {
+      status: 400, headers: { 'content-type': 'application/json' }
+    })
+  });
+  assert.equal(listFailure.status, 'location_unsupported');
+  assert.equal(listFailure.code, 'FAILED_PRECONDITION');
+  assert.match(listFailure.message, /User location is not supported/);
+
+  const generationFailure = await verifyGeminiKey(newAiStudioKey, {
+    fetchImpl: async (_url, options) => options.method === 'GET'
+      ? new Response(JSON.stringify({
+          models: [{
+            name: 'models/gemini-3.5-flash-lite',
+            baseModelId: 'gemini-3.5-flash-lite',
+            supportedGenerationMethods: ['generateContent']
+          }]
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
+      : new Response(JSON.stringify(locationError), {
+          status: 400, headers: { 'content-type': 'application/json' }
+        })
+  });
+  assert.equal(generationFailure.status, 'location_unsupported');
+  assert.equal(generationFailure.code, 'FAILED_PRECONDITION');
+  assert.notEqual(generationFailure.status, 'invalid');
+});
+
 test('Gemini verification reports authentication, quota, server and network failures separately', async () => {
   const check = (status, error) => verifyGeminiKey('test-key', {
     fetchImpl: async () => new Response(JSON.stringify({ error }), {
