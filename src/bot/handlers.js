@@ -574,7 +574,10 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     await ctx.reply(groupText(settings), { ...HTML, reply_markup: groupSettingsKeyboard(settings) });
   });
   bot.command('usage', async (ctx) => ctx.reply(await usageScreen(ctx), HTML));
-  bot.command('memory', async (ctx) => ctx.reply(T.memoryMessage(await listMemories(ctx.chat, ctx.from.id)), HTML));
+  bot.command('memory', async (ctx) => {
+    if (!privateChat(ctx) && (await getGroupSettings(ctx.chat.id)).memory_enabled === false) return ctx.reply('حافظه این گروه خاموشه.');
+    return ctx.reply(T.memoryMessage(await listMemories(ctx.chat, ctx.from.id)), HTML);
+  });
   bot.command('clearhistory', async (ctx) => {
     if (!privateChat(ctx)) {
       if (await isBlocked(ctx.from.id)) return ctx.reply('دسترسی این حساب غیرفعال است.');
