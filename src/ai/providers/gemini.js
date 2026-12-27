@@ -152,63 +152,37 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = f
     return { status: 'invalid', httpStatus: 0, code: 'EMPTY_API_KEY', message: 'کلید خالی است.' };
   }
 
-  const url = new URL(MODELS_ENDPOINT);
-  url.searchParams.set('pageSize', '1');
-
-  let response;
+  let rawModels;
   try {
-    response = await fetchImpl(url, {
-      method: 'GET',
-      headers: { 'x-goog-api-key': apiKey },
-      signal: AbortSignal.timeout(timeoutMs)
+    rawModels = await listGeminiModels(apiKey, {
+      fetchImpl,
+      timeoutMs,
+      pageSize: 100,
+      maxPages: 30
     });
   } catch (error) {
-    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+    const errorMessage = String(error?.message || 'Gemini model list request failed').replaceAll(apiKey, '[redacted]').slice(0, 420);
+    const originalHttpStatus = Number(errorMessage.match(/HTTP (\\d{3})/i)?.[1] || error?.status || 0);
+    const invalidKey = /API_KEY_INVALID|API key not valid|API key expired|API_KEY_EXPIRED/i.test(errorMessage);
+    const status = invalidKey ? 'invalid'
+      : error?.code === 'TIMEOUT' ? 'timeout'
+        : error?.code === 'NETWORK_ERROR' ? 'network_error'
+          : originalHttpStatus === 401 ? 'unauthorized'
+            : originalHttpStatus === 403 ? 'access_denied'
+              : originalHttpStatus === 429 ? 'rate_limited'
+                : originalHttpStatus >= 500 ? 'service_unavailable'
+                  : originalHttpStatus === 400 ? 'request_rejected'
+                    : 'unknown';
     return {
-      status: timedOut ? 'timeout' : 'network_error',
-      httpStatus: 0,
-      code: timedOut ? 'TIMEOUT' : 'NETWORK_ERROR',
-      message: timedOut
-        ? 'درخواست به Google Gemini بیش از حد طول کشید.'
-        : 'از سرور Alfredo به Google Gemini اتصال برقرار نشد.'
+      status,
+      httpStatus: originalHttpStatus,
+      code: error?.code || (originalHttpStatus ? `HTTP_${originalHttpStatus}` : 'MODEL_LIST_FAILED'),
+      message: errorMessage,
+      retryAfterSeconds: Number(error?.retryAfterSeconds || 0)
     };
   }
 
-  const body = await response.text().catch(() => '');
-  if (!response.ok) {
-    const safeBody = body.replaceAll(apiKey, '[redacted]').slice(0, 500);
-    const parsed = parseGoogleError(safeBody);
-    return {
-      status: classifyGeminiKeyFailure(response.status, safeBody),
-      httpStatus: response.status,
-      code: parsed.code || `HTTP_${response.status}`,
-      message: parsed.message || `Google Gemini پاسخ HTTP ${response.status} برگرداند.`,
-      retryAfterSeconds: getRetryAfterSeconds(response)
-    };
-  }
-
-  let payload;
-  try {
-    payload = body ? JSON.parse(body) : null;
-  } catch {
-    return {
-      status: 'invalid_response',
-      httpStatus: response.status,
-      code: 'INVALID_JSON',
-      message: 'Google پاسخ موفق داد اما قالب فهرست مدل‌ها قابل خواندن نبود.'
-    };
-  }
-
-  if (!Array.isArray(payload?.models)) {
-    return {
-      status: 'invalid_response',
-      httpStatus: response.status,
-      code: 'MODEL_LIST_MISSING',
-      message: 'Google پاسخ داد اما فهرست مدل‌ها در پاسخ وجود نداشت.'
-    };
-  }
-
-  const selectable = payload.models
+  const selectable = rawModels
     .filter((model) => Array.isArray(model?.supportedGenerationMethods) && model.supportedGenerationMethods.includes('generateContent'))
     .map((model) => ({
       id: String(model.baseModelId || model.name || '').replace(/^models\\//i, ''),
@@ -219,9 +193,9 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = f
   if (!selectable.length) {
     return {
       status: 'no_text_models',
-      httpStatus: response.status,
+      httpStatus: 200,
       code: 'NO_GENERATE_CONTENT_MODELS',
-      modelCount: payload.models.length,
+      modelCount: rawModels.length,
       selectableCount: 0,
       message: 'کلید به API دسترسی داشت اما هیچ مدل دارای generateContent در فهرست آن نبود.'
     };
@@ -251,19 +225,20 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = f
         code: 'OK',
         model: candidate.id,
         modelName: candidate.name,
-        modelCount: payload.models.length,
+        modelCount: rawModels.length,
         selectableCount: selectable.length,
         message: `اتصال واقعی به Gemini و تولید پاسخ با مدل ${candidate.id} موفق بود.`
       };
     } catch (error) {
       lastError = error;
-      // Try another listed model only when the failure can be model-specific.
       if (![400, 404].includes(Number(error?.status || 0))) break;
     }
   }
 
   const failedStatus = Number(lastError?.status || 0);
-  const errorMessage = String(lastError?.message || 'Gemini generation test failed').slice(0, 420);
+  const errorMessage = String(lastError?.message || 'Gemini generation test failed')
+    .replaceAll(apiKey, '[redacted]')
+    .slice(0, 420);
   const mappedStatus = failedStatus === 401 ? 'unauthorized'
     : failedStatus === 403 ? 'access_denied'
       : failedStatus === 429 ? 'rate_limited'
@@ -277,9 +252,9 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = f
     status: mappedStatus,
     httpStatus: failedStatus,
     code: lastError?.code || (failedStatus ? `HTTP_${failedStatus}` : 'GENERATION_TEST_FAILED'),
-    modelCount: payload.models.length,
+    modelCount: rawModels.length,
     selectableCount: selectable.length,
-    message: errorMessage.replaceAll(apiKey, '[redacted]')
+    message: errorMessage
   };
 }
 
