@@ -712,7 +712,8 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     const u = result.rows[0];
     return ctx.reply(`<b>👤 ${esc(u.first_name || '-')}</b> ${u.username ? `@${esc(u.username)}` : ''}\n\nID: <code>${esc(u.telegram_id)}</code>\nوضعیت: ${u.is_blocked ? 'مسدود' : 'فعال'}\nشروع: ${esc(new Date(u.started_at).toISOString())}\nآخرین فعالیت: ${esc(new Date(u.last_seen_at).toISOString())}`, HTML);
   });
-  bot.command('owner', (ctx) => ownerCommand(ctx, '/owner'));\n  bot.command('tokencap', (ctx) => ownerCommand(ctx, `/tokencap ${ctx.match || ''}`));
+  bot.command('owner', (ctx) => ownerCommand(ctx, '/owner'));
+  bot.command('tokencap', (ctx) => ownerCommand(ctx, `/tokencap ${ctx.match || ''}`));
   bot.command('broadcast', (ctx) => ownerCommand(ctx, `/broadcast ${ctx.match || ''}`));
   bot.command('broadcastgroups', (ctx) => ownerCommand(ctx, `/broadcastgroups ${ctx.match || ''}`));
   bot.command('broadcastcancel', (ctx) => ownerCommand(ctx, `/broadcastcancel ${ctx.match || ''}`));
