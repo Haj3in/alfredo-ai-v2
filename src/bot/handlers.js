@@ -953,8 +953,8 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     await ensureUser(actor);
     await ensureGroup(chat);
     if (await groupOwnerId(chat.id)) return;
-    const actorMember = await ctx.api.getChatMember(chat.id, actor.id).catch(() => null);
-    if (!actorMember || !['creator', 'administrator'].includes(actorMember.status)) return;
+    // The Telegram my_chat_member update identifies the person who added Alfredo.
+    // That installer becomes the group settings owner; existing ownership is never replaced.
     await pool.query('UPDATE telegram_groups SET group_owner_user_id=$2,updated_at=now() WHERE chat_id=$1 AND group_owner_user_id IS NULL', [chat.id, actor.id]);
     await pool.query("INSERT INTO group_members(chat_id,user_id,role) VALUES($1,$2,'group_owner') ON CONFLICT(chat_id,user_id) DO NOTHING", [chat.id, actor.id]);
   });
