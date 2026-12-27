@@ -15,7 +15,7 @@ import { getUsage } from '../quotas/manager.js';
 import { enqueueJob } from '../queue/repository.js';
 import { userPassesChannelGate, addRequiredChannel, removeRequiredChannel, listRequiredChannels, getChannelStats, recordChannelMemberUpdate, setRequiredChannelEnabled } from './channel-gate.js';
 import { getTelegramChannelButtonUrl } from './channel-links.js';
-import { startKeyboard, toneKeyboard, ownerKeyboard, ownerAiProvidersKeyboard, ownerAiModelsKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard, ownerTokenCapKeyboard, ownerTokenCapScopeKeyboard } from './keyboards.js';
+import { startKeyboard, toneKeyboard, ownerKeyboard, ownerAiProvidersKeyboard, ownerAiModelsKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard, ownerTokenCapKeyboard, ownerTokenCapScopeKeyboard, groupToneIntensityKeyboard } from './keyboards.js';
 import { esc, HTML } from './html.js';
 import * as T from './texts.js';
 import { ownerDashboard, startBroadcast, setChannelGate, setAdCampaign, setQuotaPolicy, addSystemGeminiKey, listSystemGeminiKeys, deleteSystemGeminiKey } from '../admin/owner-service.js';
@@ -439,6 +439,7 @@ const groupText = (settings) => [
   '<b>⚙️ تنظیمات Alfredo در این گروه</b>',
   '',
   `🎭 پروفایل صحبت: <b>${esc(TONE_PROFILES[settings.tone_profile]?.label || 'نامشخص')}</b>`,
+  `🎚 سطح ادب: <b>${Number(settings.tone_intensity ?? 5)}/5</b>`,
   `🧠 حافظه گروه: <b>${settings.memory_enabled ? 'روشن' : 'خاموش'}</b>`,
   `🗣 پاسخ‌گویی خودکار: <b>${settings.auto_participation ? 'روشن' : 'خاموش'}</b>`,
   `📣 پاسخ به منشن و Reply: <b>${settings.mention_enabled !== false ? 'روشن' : 'خاموش'}</b>`
@@ -776,6 +777,18 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       const settings = await getGroupSettings(ctx.chat.id);
       return ctx.editMessageText('<b>🎭 پروفایل صحبت گروه رو انتخاب کن:</b>', { ...HTML, reply_markup: toneKeyboard('group', settings.tone_profile) });
     }
+    if (action === 'intensity_menu') {
+      await ctx.answerCallbackQuery();
+      const settings = await getGroupSettings(ctx.chat.id);
+      return ctx.editMessageText('<b>🎚 سطح ادب گروه رو انتخاب کن:</b>', { ...HTML, reply_markup: groupToneIntensityKeyboard(settings.tone_intensity) });
+    }
+    if (action === 'intensity') {
+      const intensity = Number(value);
+      if (!Number.isInteger(intensity) || intensity < 0 || intensity > 5) return ctx.answerCallbackQuery({ text: 'سطح انتخاب‌شده معتبر نیست.', show_alert: true });
+      await pool.query('UPDATE group_settings SET tone_intensity=$2,updated_at=now() WHERE chat_id=$1', [ctx.chat.id, intensity]);
+      await ctx.answerCallbackQuery({ text: 'سطح ادب ذخیره شد ✅' });
+      return render();
+    }
     if (action === 'tone') {
       await pool.query('UPDATE group_settings SET tone_profile=$2,updated_at=now() WHERE chat_id=$1', [ctx.chat.id, normalizeToneProfile(value)]);
       await ctx.answerCallbackQuery({ text: 'پروفایل صحبت گروه ذخیره شد ✅' });
@@ -948,6 +961,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     if (!text.trim()) return;
     if (ctx.message.text && isBareGeminiApiKeyMessage(ctx.message.text)) return handleApiKey(ctx, ctx.message.text, verifyKey);
     if (ctx.message.text?.startsWith('/')) return;
+    if (!ctx.from) return;
     await ensureUser(ctx.from);
     if (ctx.chat.type === 'private') return handlePrivateText(ctx, text);
     return handleGroupText(ctx, text, bot.botInfo);
