@@ -266,9 +266,9 @@ async function ownerCommand(ctx, text) {
   const [command, ...parts] = text.trim().split(/\s+/);
   if (command === '/tokencap') {
     const [scope, raw] = parts;
-    if (!['private', 'group'].includes(scope) || !/^\\d+$/.test(raw || '')) {
+    if (!['private', 'group'].includes(scope) || !/^\d+$/.test(raw || '')) {
       const caps = await getAiTokenCaps();
-      return ctx.reply('<b>🧮 سقف خروجی فعلی</b>\\nخصوصی: <b>' + caps.private + '</b>\\nگروه: <b>' + caps.group + '</b>\\n\\nفرمت: <code>/tokencap private 512</code> یا <code>/tokencap group 400</code>', HTML);
+      return ctx.reply('<b>🧮 سقف خروجی فعلی</b>\nخصوصی: <b>' + caps.private + '</b>\nگروه: <b>' + caps.group + '</b>\n\nفرمت: <code>/tokencap private 512</code> یا <code>/tokencap group 400</code>', HTML);
     }
     try {
       const caps = await setAiTokenCap(scope, Number(raw));
@@ -442,7 +442,7 @@ const groupText = (settings) => [
   `🧠 حافظه گروه: <b>${settings.memory_enabled ? 'روشن' : 'خاموش'}</b>`,
   `🗣 پاسخ‌گویی خودکار: <b>${settings.auto_participation ? 'روشن' : 'خاموش'}</b>`,
   `📣 پاسخ به منشن و Reply: <b>${settings.mention_enabled !== false ? 'روشن' : 'خاموش'}</b>`
-].join('\\n');
+].join('\n');
 
 async function sharedPoolText(actorId) {
   const { enabled, defaultLimit, rows } = await sharedPoolOverview({ actorId });
@@ -816,13 +816,13 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     if (action === 'menu') return show(T.ownerDashboardText(await ownerDashboard()));
     if (action === 'tokencap') {
       const caps = await getAiTokenCaps();
-      if (data === 'owner:tokencap:menu') return show('<b>🧮 سقف خروجی AI</b>\\n\\nمقدار مستقل برای پاسخ‌های خصوصی و گروهی انتخاب کن. این سقف حداکثر توکن خروجی هر درخواست است، نه سهمیه روزانه.', ownerTokenCapScopeKeyboard(caps));
-      if (data === 'owner:tokencap:help') return show('برای مقدار دلخواه از این دستور استفاده کن:\\n<code>/tokencap private 512</code>\\n<code>/tokencap group 400</code>\\n\\nمحدوده مجاز: ۳۲ تا ۲۰۴۸ توکن.');
+      if (data === 'owner:tokencap:menu') return show('<b>🧮 سقف خروجی AI</b>\n\nمقدار مستقل برای پاسخ‌های خصوصی و گروهی انتخاب کن. این سقف حداکثر توکن خروجی هر درخواست است، نه سهمیه روزانه.', ownerTokenCapScopeKeyboard(caps));
+      if (data === 'owner:tokencap:help') return show('برای مقدار دلخواه از این دستور استفاده کن:\n<code>/tokencap private 512</code>\n<code>/tokencap group 400</code>\n\nمحدوده مجاز: ۳۲ تا ۲۰۴۸ توکن.');
       const scopeMatch = data.match(/^owner:tokencap:scope:(private|group)$/);
       if (scopeMatch) {
         const scope = scopeMatch[1];
         const label = scope === 'private' ? 'خصوصی' : 'گروه‌ها';
-        return show(`<b>🧮 سقف خروجی ${label}</b>\\n\\nمقدار فعلی: <b>${caps[scope]}</b>\\nمقدار جدید را انتخاب کن:`, ownerTokenCapKeyboard(scope, caps[scope]));
+        return show(`<b>🧮 سقف خروجی ${label}</b>\n\nمقدار فعلی: <b>${caps[scope]}</b>\nمقدار جدید را انتخاب کن:`, ownerTokenCapKeyboard(scope, caps[scope]));
       }
       const setMatch = data.match(/^owner:tokencap:set:(private|group):(\\d+)$/);
       if (setMatch) {
