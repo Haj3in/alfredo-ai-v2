@@ -943,3 +943,14 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Fix:** `parseGoogleError` now extracts the embedded JSON object from a prefixed ProviderError message before parsing. This preserves Google's status and message consistently in both API stages.
 - **Validation:** Added no new behavior beyond the failing assertion; rerunning the full CI is required. Do not merge until the latest head passes all tests.
 - **Deploy:** No production deployment. Altare state is unchanged.
+
+
+## 2026-12-27T04:04:22.491Z (2026-12-27, 06:04:22 Europe/Helsinki) — ChatGPT — تشخیص IP خروجی Altare برای Gemini
+
+- **Context:** PR #10 merged successfully and its corrected CI run passed. The reported Google error remains an external location/eligibility failure; parser changes only improve classification and cannot change Google's decision.
+- **New diagnostic:** When the Platform Owner tests a Gemini key in private chat and Google returns `location_unsupported`, Alfredo performs a key-free lookup from the running Altare process using `https://ipwho.is/`. The owner-only Telegram response shows the observed public egress IP, country code, region/city, ISP/organization and ASN. This lets us compare the server's outbound network with Google's supported-region list and hosting network records.
+- **Privacy:** The geo lookup sends no Gemini key. Its result is shown only in the Platform Owner's private chat and is not logged or persisted. Lookup failure is handled safely.
+- **Policy note:** Google's Additional Terms effective March 23, 2026 state that API Clients made available to users in the EEA, Switzerland or UK must use Paid Services. For Gemini API, Paid Services means the Cloud Project has an active billing account. This is a separate compliance condition from IP geolocation and should be checked for a public bot.
+- **Regression tests:** Added successful geo-response parsing and safe-unavailable handling. CI required before merge.
+- **Deploy:** Not deployed until PR passes and Altare's Live commit is confirmed.
+- **Security:** The previously pasted key remains compromised and must be revoked. Do not copy it into Altare, GitHub or diagnostics. A newly generated key should be entered only in Alfredo private chat after deployment.
