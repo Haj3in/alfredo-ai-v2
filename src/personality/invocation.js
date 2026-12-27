@@ -1,11 +1,11 @@
 function normalizeText(text) {
   return String(text || '')
     .toLowerCase()
-    .replace(/[\u064A]/g, 'ی')
+    .replace(/[\u064A\u0649]/g, 'ی')
     .replace(/[\u0643]/g, 'ک')
     .replace(/[إأٱ]/g, 'ا')
     .replace(/[ًٌٍَُِّْـ]/g, '')
-    .replace(/[\u200c]/g, ' ')
+    .replace(/[\u200c\u200f\u202a-\u202e]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -28,22 +28,20 @@ function hasTelegramMention(message, botUsername, botId) {
     && new RegExp('@' + username + '(?=$|[^a-z0-9_])', 'i').test(raw));
 }
 
-function isNaturalVocative(text, matchIndex, matchLength) {
+const BOT_ALIASES = /(^|[^\p{L}\p{N}_])(الفردو\s*جان|آلفردو\s*جان|الفردو\s*جون|آلفردو\s*جون|الفردو|آلفردو|الفریدو|آلفریدو|alfredo\s*ai|alfredo|alfrdo)(?=$|[^\p{L}\p{N}_])/iu;
+
+function isNaturalVocative(text, matchIndex) {
   const before = text.slice(0, matchIndex).trim();
-  const after = text.slice(matchIndex + matchLength).trim();
-  // A bot name at the start of a message is an explicit vocative. The rest of
-  // the message may be arbitrarily long; do not require a tiny whitelist.
+  // A name at the beginning is a direct call; everything after it may be a
+  // short greeting or a very long message. Do not inspect/limit the suffix.
   if (!before) return true;
 
-  const acceptedPrefixes = /^(?:(?:سلام|درود|هی|خب|ببین|راستی|الو|آقا|اقا|داداش|رفیق|یه سوال دارم|یک سوال دارم|سوال دارم|یه چیزی بپرسم|میشه|می شه|می تونی|به نظرت|نظرت چیه|لطفا|hey|hi|yo|okay|ok|listen|there)\s*){1,6}$/u;
-  if (acceptedPrefixes.test(before)) return true;
-  if (/[,،.!؟?؛:—-]\s*$/.test(text.slice(0, matchIndex))) return true;
+  const opening = /^(?:(?:سلام|درود|هی|خب|ببین|راستی|الو|آقا|اقا|داداش|رفیق|رفقا|دوستان|بچه ها|بچه‌های? |یه لحظه|یک لحظه|یه دقیقه|یک دقیقه|لطفا|لطفاً|hey|hi|yo|okay|ok|listen|there)\s*){1,8}$/u;
+  if (opening.test(before)) return true;
 
-  const directSuffix = /^(?:جان|جون|عزیز|عزیزم|خوبی|چطوری|چه خبر|کجایی|حاضری|هستی|آنلاینی|نظرت|نظرت چیه|چی میگی|چی فکر می کنی|جواب بده|بگو|بهم بگو|ببین|گوش کن|کمک کن|کمکم کن|یه نظری|یه نظر|یه نگاه|یه راهنمایی|یه چیزی|یه سوال|یک سوال|میشه|می تونی|can you|could you|tell me|help me|please|what do you think|why|how|[,،!؟?.])/u;
-  if (directSuffix.test(after)) return true;
-
-  // Allow a vocative after a question/request phrase, e.g. «نظرت چیه الفردو؟».
-  return /(?:نظرت چیه|به نظرت|یه سوال دارم|یک سوال دارم|سوال دارم|کمک می کنی|میشه|لطفا)\s*$/u.test(before);
+  // Name used as a vocative after a short lead-in, e.g. «راستی، الفردو...».
+  if (before.length <= 42 && /(?:[,،.!؟?؛:—-]|\b(?:نظرت چیه|به نظرت|یه سوال دارم|یک سوال دارم|سوال دارم|کمک می کنی|میشه|لطفا|لطفاً))\s*$/u.test(before)) return true;
+  return false;
 }
 
 export function isAddressingAlfredo(message, botUsername = '', botId = null) {
@@ -52,10 +50,11 @@ export function isAddressingAlfredo(message, botUsername = '', botId = null) {
   if (botId && String(message?.reply_to_message?.from?.id || '') === String(botId)) return true;
   if (hasTelegramMention(message, botUsername, botId)) return true;
   if (!text) return false;
-  const aliasPattern = /(^|[^\p{L}\p{N}_])(الفردو جان|آلفردو جان|الفردو جون|آلفردو جون|الفردو|آلفردو|alfredo ai|alfredo|alfrdo)(?=$|[^\p{L}\p{N}_])/iu;
-  const match = aliasPattern.exec(text);
+
+  const match = BOT_ALIASES.exec(text);
   if (!match) return false;
-  return isNaturalVocative(text, match.index + match[1].length, match[2].length);
+  const aliasStart = match.index + match[1].length;
+  return isNaturalVocative(text, aliasStart);
 }
 
 export function shouldQueueGroupAI(message, botUsername = '', botId = null) {
