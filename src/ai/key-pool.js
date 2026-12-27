@@ -1,15 +1,8 @@
 import { pool, withTransaction } from '../database/pool.js';
 import { encryptSecret, decryptSecret } from './crypto.js';
 
-const GEMINI_API_KEY_PATTERN = /^(?:AIza[A-Za-z0-9_-]{20,}|AQ\\.[A-Za-z0-9._~+/-]{20,})$/;
-
-export function isPlausibleApiKey(key) {
-  return GEMINI_API_KEY_PATTERN.test(String(key || '').trim());
-}
-
-export function isBareGeminiApiKeyMessage(value) {
-  return GEMINI_API_KEY_PATTERN.test(String(value || '').trim());
-}
+import { isPlausibleApiKey } from './key-input.js';
+export { isPlausibleApiKey, isBareGeminiApiKeyMessage } from './key-input.js';
 
 export async function storeCredential({ ownerType, ownerId, provider = 'gemini', key, label = 'API key', projectRef = null, model = null, encryptionKey }) {
   if (!['system', 'user', 'group'].includes(ownerType)) throw new Error('Invalid API key owner scope');
