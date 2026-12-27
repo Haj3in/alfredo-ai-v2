@@ -57,7 +57,8 @@ export function ownerKeyboard() {
     [{ text: '👥 کاربران', callback_data: 'owner:users' }, { text: '💳 فروش اشتراک', callback_data: 'owner:subscriptions' }],
     [{ text: '💰 تبلیغات', callback_data: 'owner:ads' }, { text: '📣 همگانی', callback_data: 'owner:broadcast' }],
     [{ text: '🔒 قفل کانال', callback_data: 'owner:channel' }, { text: '⚙️ سیستم', callback_data: 'owner:settings' }],
-    [{ text: '🧠 مدل هوش مصنوعی', callback_data: 'owner:models' }],\n    [{ text: '🧮 سقف توکن پاسخ‌ها', callback_data: 'owner:tokencap:menu' }]
+    [{ text: '🧠 مدل هوش مصنوعی', callback_data: 'owner:models' }],
+    [{ text: '🧮 سقف توکن پاسخ‌ها', callback_data: 'owner:tokencap:menu' }]
   ] };
 }
 
