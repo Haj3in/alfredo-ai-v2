@@ -983,7 +983,7 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 **Changes committed on the feature branch:**
 - Invocation detection now checks Telegram `mention` and `text_mention` entities, reply-to-bot numeric ID, natural Persian/Latin vocatives, and caption entities. Telegram UTF-16 offsets are handled with JavaScript string slicing.
 - Group message intake now handles text and caption-bearing messages rather than text-only updates.
-- Direct mention/reply and automatic participation are separate switches. The legacy `ai_enabled` value is migrated into `mention_enabled`; automatic participation retains its own opt-in, 7% chance and daily/cooldown controls.
+- Direct mention/reply and automatic participation are separate switches. The legacy `ai_enabled` value is migrated into `mention_enabled` via `004_group_mention_toggle.sql`; automatic participation retains its own opt-in, 7% chance and daily/cooldown controls.
 - Group settings are restricted to the user recorded as the group binder, plus Platform Owner. The group menu exposes profile, politeness intensity, memory, auto participation, and mention/reply controls.
 - `my_chat_member` updates can register the adding administrator as initial group owner without overwriting an existing owner; webhook allowed updates include this update type.
 - Added persistent `global_settings.ai_token_caps` values for private and group output limits, owner menu controls, and `/tokencap private|group N` for custom values. Defaults: private 512, group direct 400; automatic group replies remain capped at 128 or the lower owner-set group cap.
