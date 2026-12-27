@@ -54,7 +54,7 @@ export function ownerKeyboard() {
     [{ text: '👥 کاربران', callback_data: 'owner:users' }, { text: '💳 فروش اشتراک', callback_data: 'owner:subscriptions' }],
     [{ text: '💰 تبلیغات', callback_data: 'owner:ads' }, { text: '📣 همگانی', callback_data: 'owner:broadcast' }],
     [{ text: '🔒 قفل کانال', callback_data: 'owner:channel' }, { text: '⚙️ سیستم', callback_data: 'owner:settings' }],
-    [{ text: '🧠 مدل هوش مصنوعی', callback_data: 'owner:models' }]
+    [{ text: '🧠 مدل هوش مصنوعی', callback_data: 'owner:models' }],\n    [{ text: '🧮 سقف توکن پاسخ‌ها', callback_data: 'owner:tokencap:menu' }]
   ] };
 }
 
@@ -92,4 +92,26 @@ export function ownerAiModelsKeyboard(provider, models = [], selectedModel = '',
   rows.push([{ text: '🔄 بروزرسانی فهرست', callback_data: `owner:models:refresh:${provider}` }]);
   rows.push([{ text: '⬅️ انتخاب سرویس دیگر', callback_data: 'owner:models' }]);
   return { inline_keyboard: rows };
+}
+
+export function ownerTokenCapKeyboard(scope, selected = 0) {
+  const values = [128, 256, 400, 512, 700, 1024, 1536, 2048];
+  const rows = [];
+  for (let i = 0; i < values.length; i += 2) {
+    rows.push(values.slice(i, i + 2).map((value) => ({
+      text: `${Number(selected) === value ? '✅ ' : ''}${value.toLocaleString('en-US')}`,
+      callback_data: `owner:tokencap:set:${scope}:${value}`
+    })));
+  }
+  rows.push([{ text: '✍️ مقدار دلخواه با دستور /tokencap', callback_data: 'owner:tokencap:help' }]);
+  rows.push([{ text: '⬅️ برگشت', callback_data: 'owner:tokencap:menu' }]);
+  return { inline_keyboard: rows };
+}
+
+export function ownerTokenCapScopeKeyboard(caps) {
+  return { inline_keyboard: [
+    [{ text: `👤 خصوصی: ${caps.private}`, callback_data: 'owner:tokencap:scope:private' }],
+    [{ text: `👥 گروه‌ها: ${caps.group}`, callback_data: 'owner:tokencap:scope:group' }],
+    [{ text: '⬅️ پنل مالک', callback_data: 'owner:menu' }]
+  ] };
 }
