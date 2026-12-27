@@ -116,7 +116,16 @@ export async function listGeminiModels(apiKey, {
 
 function parseGoogleError(body) {
   try {
-    const payload = JSON.parse(body);
+    const source = String(body || '');
+    // ProviderError messages may prefix Google's JSON body with "Gemini HTTP NNN:".
+    // Extract the JSON object so both model-list and generateContent errors keep
+    // Google's canonical status (for example FAILED_PRECONDITION).
+    const jsonStart = source.indexOf('{');
+    const jsonEnd = source.lastIndexOf('}');
+    const json = jsonStart >= 0 && jsonEnd > jsonStart
+      ? source.slice(jsonStart, jsonEnd + 1)
+      : source;
+    const payload = JSON.parse(json);
     const error = payload?.error || {};
     const details = Array.isArray(error.details) ? error.details : [];
     const reason = details.map((detail) => detail?.reason || detail?.metadata?.reason).find(Boolean) || '';
