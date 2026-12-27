@@ -36,8 +36,9 @@ function isNaturalVocative(text, matchIndex) {
   // short greeting or a very long message. Do not inspect/limit the suffix.
   if (!before) return true;
 
-  const opening = /^(?:(?:سلام|درود|هی|خب|ببین|راستی|الو|آقا|اقا|داداش|رفیق|رفقا|دوستان|بچه ها|بچه‌های? |یه لحظه|یک لحظه|یه دقیقه|یک دقیقه|لطفا|لطفاً|hey|hi|yo|okay|ok|listen|there)\s*){1,8}$/u;
-  if (opening.test(before)) return true;
+  const cleanLead = before.replace(/[،,.!؟?؛:—-]+\s*$/u, '').trim();
+  const opening = /^(?:(?:سلام|درود|هی|خب|ببین|راستی|الو|آقا|اقا|داداش|رفیق|رفقا|دوستان|بچه ها|یه لحظه|یک لحظه|یه دقیقه|یک دقیقه|لطفا|لطفاً|hey|hi|yo|okay|ok|listen|there)\s*){1,8}$/u;
+  if (opening.test(cleanLead)) return true;
 
   // Name used as a vocative after a short lead-in, e.g. «راستی، الفردو...».
   if (before.length <= 42 && /(?:[,،.!؟?؛:—-]|\b(?:نظرت چیه|به نظرت|یه سوال دارم|یک سوال دارم|سوال دارم|کمک می کنی|میشه|لطفا|لطفاً))\s*$/u.test(before)) return true;
