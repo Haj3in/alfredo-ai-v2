@@ -39,10 +39,12 @@ export function toneKeyboard(scope = 'user', selected = 'unfiltered') {
 }
 
 export function groupSettingsKeyboard(settings) {
-  const mark = (value) => (value ? '✅' : '❌');
+  const state = (value) => value ? 'روشن' : 'خاموش';
   return { inline_keyboard: [
-    [{ text: `${mark(settings.ai_enabled)} جواب دادن`, callback_data: 'group:ai_toggle' }, { text: `${mark(settings.auto_participation)} پریدن وسط بحث`, callback_data: 'group:auto_toggle' }],
-    [{ text: `${mark(settings.memory_enabled)} حافظه`, callback_data: 'group:memory_toggle' }, { text: '🎭 لحن', callback_data: 'group:tone_menu' }]
+    [{ text: '🎭 پروفایل صحبت', callback_data: 'group:tone_menu' }],
+    [{ text: `🧠 حافظه: ${state(settings.memory_enabled)}`, callback_data: 'group:memory_toggle' }],
+    [{ text: `🗣 پاسخ‌گویی خودکار: ${state(settings.auto_participation)}`, callback_data: 'group:auto_toggle' }],
+    [{ text: `📣 پاسخ به منشن و Reply: ${state(settings.mention_enabled !== false)}`, callback_data: 'group:mention_toggle' }]
   ] };
 }
 
