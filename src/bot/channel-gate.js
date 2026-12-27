@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { pool, withTransaction } from '../database/pool.js';
 import { isPlatformOwner } from '../auth/roles.js';
 import { env } from '../config/env.js';
+import { getTelegramChannelButtonUrl } from './channel-links.js';
 
 const isMemberStatus = (member) =>
   ['creator', 'administrator', 'member'].includes(member?.status) ||
@@ -181,10 +182,10 @@ export async function checkChannelMembership(api, userId) {
     for (const channel of channels) {
       try {
         const member = await api.getChatMember(channel.chat_id, Number(userId));
-        if (!isMemberStatus(member)) pending.push({ ...channel, url: await getChannelJoinUrl(channel.id, userId) });
+        if (!isMemberStatus(member)) pending.push({ ...channel, url: getTelegramChannelButtonUrl(channel) });
       } catch {
         unavailable = true;
-        pending.push({ ...channel, url: await getChannelJoinUrl(channel.id, userId) });
+        pending.push({ ...channel, url: getTelegramChannelButtonUrl(channel) });
       }
     }
     return { required: true, joined: pending.length === 0, unavailable, channels: pending, gate: { channel_url: pending[0]?.url || null } };
