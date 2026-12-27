@@ -55,7 +55,7 @@ async function sendStart(ctx, botUsername) {
     : (channelUrl ? [{ url: channelUrl, title: 'کانال اجباری' }] : []);
   await ctx.reply(
     T.startText({ name: ctx.from.first_name, needsChannel: gate.required && !gate.joined }),
-    { ...HTML, reply_markup: startKeyboard(botUsername, { channelUrls, joined: gate.joined }) }
+    { ...HTML, reply_markup: startKeyboard(botUsername, { channelUrls, joined: gate.joined, required: gate.required }) }
   );
 }
 
