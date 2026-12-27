@@ -435,7 +435,7 @@ async function ownerCommand(ctx, text) {
 }
 
 const groupText = (settings) => [
-  '<b>⚙️ تنظیمات Alfredo در این گروه</b>',
+  '<b>⚙️ تنظیمات گروه Alfredo</b>',
   '',
   `🎭 پروفایل صحبت: <b>${esc(TONE_PROFILES[settings.tone_profile]?.label || 'نامشخص')}</b>`,
   `🎚 سطح ادب: <b>${Number(settings.tone_intensity ?? 5)}/5</b>`,
