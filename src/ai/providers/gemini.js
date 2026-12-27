@@ -267,10 +267,12 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = f
   const mappedStatus = failedStatus === 401 ? 'unauthorized'
     : failedStatus === 403 ? 'access_denied'
       : failedStatus === 429 ? 'rate_limited'
-        : failedStatus >= 500 || lastError?.code === 'TIMEOUT' ? 'service_unavailable'
-          : failedStatus === 404 ? 'model_unavailable'
-            : failedStatus === 400 && /API_KEY_INVALID|API key not valid|API key expired/i.test(errorMessage) ? 'invalid'
-              : 'request_rejected';
+        : lastError?.code === 'TIMEOUT' ? 'timeout'
+          : lastError?.code === 'NETWORK_ERROR' ? 'network_error'
+            : failedStatus >= 500 ? 'service_unavailable'
+              : failedStatus === 404 ? 'model_unavailable'
+                : failedStatus === 400 && /API_KEY_INVALID|API key not valid|API key expired/i.test(errorMessage) ? 'invalid'
+                  : 'request_rejected';
   return {
     status: mappedStatus,
     httpStatus: failedStatus,
