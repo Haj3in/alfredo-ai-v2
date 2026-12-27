@@ -963,3 +963,10 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Untested:** مسیر واقعی Altare → relay → Google هنوز آزمایش نشده.
 - **Risk:** کلید و متن چت از Worker عبور می‌کند؛ محدودیت منطقه‌ای شرایط استفادهٔ Google برطرف نمی‌شود.
 - **Status:** PR باز، بدون merge تا تأیید حسین.
+
+
+## 2026-12-27T05:00:13Z (2026-12-27, 07:00:13 Europe/Helsinki) — Claude — رفع شکست build در Altare
+
+- **Failure:** `npm run check` در Altare با متغیرهای `GEMINI_RELAY_*` اجرا می‌شود؛ تست مسیر مستقیم در `tests/core.test.js` از محیط می‌خواند و رد می‌شد. نسخهٔ قبلی همچنان در حال اجرا بود.
+- **Fix:** تست، route مستقیم را صریح می‌دهد. کد ربات تغییری نکرد.
+- **Validation:** محلی، ۴۹/۴۹ (بدون integration) با و بدون متغیرهای relay.
