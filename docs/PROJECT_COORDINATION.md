@@ -908,3 +908,17 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED. Branch must pass Node.js 24 / PostgreSQL 17 CI, merge, then Altare must deploy before Telegram behavior can be called fixed.
 - **Next:** Open PR, confirm latest head CI green, merge if green, then check Altare Live SHA and run one redacted AI Studio key through the new verify-and-generate test and one non-member user through the mandatory channel flow. Never ask the user to paste a key into chat.
 - **Local sync:** User's local working tree is unknown; do not advise `git pull` until local changes are checked.
+
+
+## 2026-12-27T03:52:24.279Z (2026-12-27T05:52:24 EET Europe/Helsinki) — ChatGPT — ادغام PR #9، اصلاح Gemini و لینک عضویت مستقیم
+
+- **Status:** MERGED TO MAIN; Altare deployment and Telegram live test not yet verified.
+- **PR:** https://github.com/Haj3in/alfredo-ai-v2/pull/9
+- **Merge commit:** `aac30fff9f3a888e5b48870b5773ab082c26980c` (squash merge).
+- **CI:** GitHub Actions run `52053056878` on tested branch head `dac47a985b65ace8139bc5d030bcf535dce0c2a7`, Node.js 24 / PostgreSQL 17: **57/57 PASS, 0 FAIL, 0 SKIPPED**.
+- **Gemini key fix:** accepts legacy `AIza...` and new Google AI Studio `AQ....` strings in direct paste and `/geminikey`. Uses native `x-goog-api-key`, paginates Models List (100/page, up to 30 pages), tests a short actual `generateContent` request on a model returned for the same key, and stores only after that succeeds. Error responses preserve Google's code/message for invalid key, 401 authentication, 403 project access, 429 quota, 5xx, timeout and network. Actual key values are redacted. A 403 no longer permanently marks a credential invalid; it enters temporary cooldown.
+- **Mandatory join fix:** previously pending channels used Alfredo's `/join/<token>` tracking URL. They now use the validated stored `https://t.me/...` or `https://telegram.me/...` channel URL directly. Telegram `getChatMember` verification remains unchanged. If a link is invalid, the gate remains active and does not silently let the user through.
+- **Files:** `src/ai/key-input.js`, `src/ai/key-pool.js`, `src/ai/providers/gemini.js`, `src/bot/channel-links.js`, `src/bot/channel-gate.js`, `src/bot/keyboards.js`, `src/bot/handlers.js`, `tests/gemini-key-and-channel-links.test.js`, updated `tests/core.test.js`, this log.
+- **Deploy:** Merge to main may trigger Altare Auto Deploy. Altare Live SHA and Telegram behavior have not been independently confirmed. Do not tell the owner the fixes are live until Altare reports a successful deployment of `aac30ff` or later and Telegram tests pass.
+- **Next:** Verify Altare deployment/runtime log; have the owner test `/geminikey` in Telegram with the key pasted privately (never send the key in chat here). Then check an unjoined test account sees a direct `t.me` button and can pass `gate:verify` after joining.
+- **Local sync:** User's local working tree is unknown; do not advise `git pull` until local changes are checked. After confirming clean, use `git pull --rebase origin main`.
