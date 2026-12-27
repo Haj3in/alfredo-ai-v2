@@ -922,3 +922,24 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** Merge to main may trigger Altare Auto Deploy. Altare Live SHA and Telegram behavior have not been independently confirmed. Do not tell the owner the fixes are live until Altare reports a successful deployment of `aac30ff` or later and Telegram tests pass.
 - **Next:** Verify Altare deployment/runtime log; have the owner test `/geminikey` in Telegram with the key pasted privately (never send the key in chat here). Then check an unjoined test account sees a direct `t.me` button and can pass `gate:verify` after joining.
 - **Local sync:** User's local working tree is unknown; do not advise `git pull` until local changes are checked. After confirming clean, use `git pull --rebase origin main`.
+
+
+## 2026-12-27T03:57:08.821Z (2026-12-27, 05:57:08 Europe/Helsinki) — ChatGPT — تشخیص دقیق محدودیت جغرافیایی Gemini
+
+- **Status:** IMPLEMENTED ON BRANCH; awaiting CI and PR review. No production deployment.
+- **Observed failure:** Google returned HTTP 400 / `FAILED_PRECONDITION` with `User location is not supported for the API use.` This is a regional/account/IP eligibility rejection, not evidence that an `AQ.` key is malformed.
+- **Code change:** Gemini verification now classifies this exact Google response as `location_unsupported` whether it occurs during Models List or the real `generateContent` probe. The Telegram explanation no longer tells the owner to re-check the key format; it points to the Google account region and Altare egress IP. The Google error code/message remain visible, and the key is not stored.
+- **Regression coverage:** Added tests for location rejection at both Models List and generateContent stages, ensuring it is not classified as an invalid key.
+- **Important limitation:** This code change improves diagnosis only. It cannot override Google's regional restrictions or repair an incorrectly geolocated Altare egress IP. Google developer-forum reports recommend checking server egress IP, trying another supported-region IP/network or IPv4/IPv6 path, and reporting IP misclassification to Google/hosting provider.
+- **Security:** A Gemini API key was pasted into chat and must be revoked/rotated by the owner. It was not used, stored, or copied into project files.
+- **Next:** CI must pass before merge. Then deploy and retest using a newly rotated key entered only in Alfredo's private Telegram chat. If the same error remains, investigate Altare outbound IPv4/IPv6 and Google IP geolocation; do not keep regenerating keys.
+- **Local sync:** User's local working tree is unknown; do not advise pulling until it is checked.
+
+
+## 2026-12-27T03:59:25.702Z (2026-12-27, 05:59:25 Europe/Helsinki) — ChatGPT — اصلاح شکست CI در استخراج کد خطای Gemini
+
+- **CI failure:** PR #10 run `52053632409` failed at `tests/gemini-key-and-channel-links.test.js:77`. 57/58 tests passed. The only failing assertion expected Google code `FAILED_PRECONDITION` from the generateContent path but received local fallback `LOCATION_UNSUPPORTED`.
+- **Root cause:** `requestGemini` wraps Google's JSON response in a `ProviderError` string (`Gemini HTTP 400: { ... }`). `parseGoogleError` attempted to JSON.parse the entire prefixed string, so it could not recover Google's canonical status. The Models List path stripped its prefix first, which is why the companion test passed.
+- **Fix:** `parseGoogleError` now extracts the embedded JSON object from a prefixed ProviderError message before parsing. This preserves Google's status and message consistently in both API stages.
+- **Validation:** Added no new behavior beyond the failing assertion; rerunning the full CI is required. Do not merge until the latest head passes all tests.
+- **Deploy:** No production deployment. Altare state is unchanged.

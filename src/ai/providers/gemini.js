@@ -116,7 +116,16 @@ export async function listGeminiModels(apiKey, {
 
 function parseGoogleError(body) {
   try {
-    const payload = JSON.parse(body);
+    const source = String(body || '');
+    // ProviderError messages may prefix Google's JSON body with "Gemini HTTP NNN:".
+    // Extract the JSON object so both model-list and generateContent errors keep
+    // Google's canonical status (for example FAILED_PRECONDITION).
+    const jsonStart = source.indexOf('{');
+    const jsonEnd = source.lastIndexOf('}');
+    const json = jsonStart >= 0 && jsonEnd > jsonStart
+      ? source.slice(jsonStart, jsonEnd + 1)
+      : source;
+    const payload = JSON.parse(json);
     const error = payload?.error || {};
     const details = Array.isArray(error.details) ? error.details : [];
     const reason = details.map((detail) => detail?.reason || detail?.metadata?.reason).find(Boolean) || '';
@@ -133,6 +142,7 @@ function classifyGeminiKeyFailure(httpStatus, body) {
   const parsed = parseGoogleError(body);
   const detail = `${parsed.code} ${parsed.message} ${body}`;
   if (/API_KEY_INVALID|API key not valid|API key expired|API_KEY_EXPIRED/i.test(detail)) return 'invalid';
+  if (/User location is not supported|location (?:is )?not supported/i.test(detail)) return 'location_unsupported';
   if (httpStatus === 401) return 'unauthorized';
   if (httpStatus === 403) return 'access_denied';
   if (httpStatus === 429) return 'rate_limited';
@@ -240,7 +250,10 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = f
     .replaceAll(apiKey, '[redacted]')
     .slice(0, 420);
   const invalidGenerationKey = /API_KEY_INVALID|API key not valid|API key expired|API_KEY_EXPIRED/i.test(errorMessage);
-  const mappedStatus = invalidGenerationKey ? 'invalid'
+  const parsedGenerationError = parseGoogleError(errorMessage);
+  const locationBlocked = /User location is not supported|location (?:is )?not supported/i.test(errorMessage);
+  const mappedStatus = locationBlocked ? 'location_unsupported'
+    : invalidGenerationKey ? 'invalid'
     : failedStatus === 401 ? 'unauthorized'
       : failedStatus === 403 ? 'access_denied'
         : failedStatus === 429 ? 'rate_limited'
@@ -252,7 +265,7 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = f
   return {
     status: mappedStatus,
     httpStatus: invalidGenerationKey ? 400 : failedStatus,
-    code: invalidGenerationKey ? 'INVALID_API_KEY' : lastError?.code || (failedStatus ? `HTTP_${failedStatus}` : 'GENERATION_TEST_FAILED'),
+    code: locationBlocked ? (parsedGenerationError.code || 'LOCATION_UNSUPPORTED') : invalidGenerationKey ? 'INVALID_API_KEY' : parsedGenerationError.code || lastError?.code || (failedStatus ? `HTTP_${failedStatus}` : 'GENERATION_TEST_FAILED'),
     modelCount: rawModels.length,
     selectableCount: selectable.length,
     message: errorMessage
