@@ -97,7 +97,7 @@ export async function generateCompletion({ userId, chatId, chatType, messages, p
         model,
         messages,
         timeoutMs: env.aiRequestTimeoutMs,
-        maxTokens: env.aiMaxOutputTokens
+        maxTokens: maxOutputTokens
       });
       await logUsage({
         requestId, userId, chatId, provider, model: result.model || model,
