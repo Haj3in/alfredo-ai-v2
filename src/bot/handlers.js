@@ -316,7 +316,7 @@ async function ownerCommand(ctx, text) {
   }
   if (command === '/channels') {
     const rows = await listRequiredChannels();
-    const lines = rows.map((r) => `<code>#${esc(r.id)}</code> <b>${esc(r.title)}</b> · ${r.enabled ? 'فعال' : 'خاموش'}\nکلیک: <b>${r.clicks}</b> · عضو جذب‌شده: <b>${r.members}</b>`);
+    const lines = rows.map((r) => `<code>#${esc(r.id)}</code> <b>${esc(r.title)}</b> · ${r.enabled ? 'فعال' : 'خاموش'}\nقفل رو دیدن: <b>${r.prompted}</b> · عضو شدن: <b>${r.members}</b>`);
     return ctx.reply(`<b>🔒 کانال‌های قفل</b>\n\n${lines.join('\n\n') || 'هنوز کانالی ثبت نشده.'}\n\n<code>/channeladd @channel https://t.me/channel</code>\n<code>/channelremove ID</code>\n<code>/channelstats [ID]</code>`, HTML);
   }
   if (command === '/channeladd') {
@@ -349,8 +349,8 @@ async function ownerCommand(ctx, text) {
     if (!rows.length) return ctx.reply('کانالی با این شناسه پیدا نشد.');
     const blocks = rows.map((r) => {
       const members = r.memberList.map((m) => `• ${esc(m.joined_first_name || m.joined_username || 'کاربر')} ${m.joined_username ? '@' + esc(m.joined_username) : ''} — <code>${esc(m.joined_user_id)}</code>`).join('\n');
-      const detail = id ? `\n\n<b>اعضای جذب‌شده</b>\n${members || 'هنوز عضوی از لینک‌های Alfredo ثبت نشده.'}` : '';
-      return `<b>${esc(r.title)}</b> <code>#${r.id}</code>\nکلیک لینک: <b>${r.clicks}</b>\nعضو جذب‌شده: <b>${r.members}</b>${detail}`;
+      const detail = id ? `\n\n<b>اعضای جذب‌شده</b>\n${members || 'هنوز کسی بعد از دیدن قفل عضو نشده.'}` : '';
+      return `<b>${esc(r.title)}</b> <code>#${r.id}</code>\nقفل رو دیدن: <b>${r.prompted}</b>\nعضو شدن: <b>${r.members}</b>${detail}`;
     });
     return ctx.reply(blocks.join('\n\n──────────\n\n'), HTML);
   }
@@ -866,7 +866,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     if (action === 'subscriptions') return show(await subscriptionStatusText());
     if (action === 'channel') {
       const rows = await listRequiredChannels();
-      const lines = rows.map((r) => `<code>#${esc(r.id)}</code> ${esc(r.title)} · کلیک ${esc(r.clicks)} · عضو ${esc(r.members)}`);
+      const lines = rows.map((r) => `<code>#${esc(r.id)}</code> ${esc(r.title)} · دیدن ${esc(r.prompted)} · عضو ${esc(r.members)}`);
       return show(`<b>🔒 مدیریت کانال‌های قفل</b>\n\n${lines.join('\n') || 'فهرست خالی است.'}\n\n<code>/channels</code> · فهرست\n<code>/channeladd @channel https://t.me/channel</code> · افزودن\n<code>/channelremove ID</code> · حذف\n<code>/channelstats [ID]</code> · آمار`);
     }
     if (Object.hasOwn(T.OWNER_GUIDES, action)) return show(T.OWNER_GUIDES[action]);

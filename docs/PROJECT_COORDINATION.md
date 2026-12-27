@@ -954,3 +954,16 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Regression tests:** Added successful geo-response parsing and safe-unavailable handling. CI required before merge.
 - **Deploy:** Not deployed until PR passes and Altare's Live commit is confirmed.
 - **Security:** The previously pasted key remains compromised and must be revoked. Do not copy it into Altare, GitHub or diagnostics. A newly generated key should be entered only in Alfredo private chat after deployment.
+
+
+## 2026-12-27T06:11:04+02:00 — Claude — رفع صفرماندن آمار کانال قفل
+
+- **Status:** APPLIED ON BRANCH; awaiting review/merge
+- **Commit/Branch:** `fix/channel-join-stats` از `main` (f08b409)
+- **Files:** `src/bot/channel-gate.js`، `src/bot/handlers.js`، `tests/integration.test.js`
+- **Change:** از PR #9 دکمه عضویت مستقیم `t.me` است و مسیر `/join` دیگر استفاده نمی‌شود، پس کلیک و عضو همیشه صفر می‌ماند. حالا «قفل را دیدن» و «عضو شدن بعد از دیدن» شمرده می‌شود؛ دکمه‌ها مستقیم ماندند. کلیک روی لینک مستقیم قابل شمارش نیست.
+- **Reason:** درخواست حسین برای دیدن آمار کانال‌ها در پنل.
+- **Tests:** در CI روی PR.
+- **Deploy:** NOT DEPLOYED
+- **Next:** Merge. مشکل `FAILED_PRECONDITION` مربوط به موقعیت IP خروجی سرور است و با کد حل نمی‌شود.
+- **Local sync:** پس از Merge: `git pull --rebase origin main`.
