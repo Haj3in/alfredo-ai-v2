@@ -122,14 +122,13 @@ async function handleGroupText(ctx, text, botInfo) {
   if (!ownerId) return;
   await pool.query("INSERT INTO group_members(chat_id,user_id,role) VALUES($1,$2,'member') ON CONFLICT(chat_id,user_id) DO NOTHING", [ctx.chat.id, ctx.from.id]);
   const settings = await getGroupSettings(ctx.chat.id);
-  if (settings.ai_enabled === false) return;
   const mode = resolveGroupInvocation({
     message: ctx.message,
     botUsername: botInfo?.username,
     botId: botInfo?.id,
     autoEnabled: settings.auto_participation
   });
-  if (!mode) return;
+  if (!mode || (mode === 'direct' && settings.mention_enabled === false)) return;
   const blocked = await isBlocked(ctx.from.id);
   if (blocked) return;
   const updateId = ctx.update?.update_id;
