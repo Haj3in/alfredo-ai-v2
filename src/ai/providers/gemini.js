@@ -114,20 +114,149 @@ export async function listGeminiModels(apiKey, {
   return allModels;
 }
 
-/**
- * Cheap key check that spends no generation quota.
- */
-export async function verifyGeminiKey(apiKey, { timeoutMs = 10000, fetchImpl = fetch } = {}) {
+function parseGoogleError(body) {
   try {
-    const response = await fetchImpl(MODELS_ENDPOINT, {
-      headers: { 'x-goog-api-key': apiKey },
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    if (response.ok) return 'valid';
-    return [400, 403].includes(response.status) ? 'invalid' : 'unknown';
+    const payload = JSON.parse(body);
+    const error = payload?.error || {};
+    const details = Array.isArray(error.details) ? error.details : [];
+    const reason = details.map((detail) => detail?.reason || detail?.metadata?.reason).find(Boolean) || '';
+    return {
+      code: String(error.status || reason || ''),
+      message: String(error.message || '').replace(/\s+/g, ' ').trim().slice(0, 360)
+    };
   } catch {
-    return 'unknown';
+    return { code: '', message: '' };
   }
+}
+
+function classifyGeminiKeyFailure(httpStatus, body) {
+  const parsed = parseGoogleError(body);
+  const detail = `${parsed.code} ${parsed.message} ${body}`;
+  if (/API_KEY_INVALID|API key not valid|API key expired|API_KEY_EXPIRED/i.test(detail)) return 'invalid';
+  if (httpStatus === 401) return 'unauthorized';
+  if (httpStatus === 403) return 'access_denied';
+  if (httpStatus === 429) return 'rate_limited';
+  if (httpStatus >= 500) return 'service_unavailable';
+  if (httpStatus === 400) return 'request_rejected';
+  return 'unknown';
+}
+
+/**
+ * Validates a Google AI Studio key against the native Gemini Models API.
+ * A 403 means the project/API request was denied, not necessarily that the
+ * key string itself is invalid. The response is structured so the bot can
+ * show the owner the real reason without ever exposing the key.
+ */
+export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = fetch } = {}) {
+  if (!String(apiKey || '').trim()) {
+    return { status: 'invalid', httpStatus: 0, code: 'EMPTY_API_KEY', message: 'کلید خالی است.' };
+  }
+
+  let rawModels;
+  try {
+    rawModels = await listGeminiModels(apiKey, {
+      fetchImpl,
+      timeoutMs,
+      pageSize: 100,
+      maxPages: 30
+    });
+  } catch (error) {
+    const errorMessage = String(error?.message || 'Gemini model list request failed')
+      .replaceAll(apiKey, '[redacted]')
+      .slice(0, 420);
+    const httpMatch = errorMessage.match(/HTTP (\d{3})/i);
+    const originalHttpStatus = Number(httpMatch?.[1] || error?.status || 0);
+    const responseBody = errorMessage.replace(/^Gemini model list HTTP \d{3}:\s*/i, '');
+    const parsedError = parseGoogleError(responseBody);
+    const status = error?.code === 'TIMEOUT' ? 'timeout'
+      : error?.code === 'NETWORK_ERROR' ? 'network_error'
+        : classifyGeminiKeyFailure(originalHttpStatus, responseBody);
+    const code = parsedError.code
+      || (status === 'invalid' ? 'INVALID_API_KEY' : error?.code || (originalHttpStatus ? `HTTP_${originalHttpStatus}` : 'MODEL_LIST_FAILED'));
+    return {
+      status,
+      httpStatus: originalHttpStatus,
+      code,
+      message: parsedError.message || errorMessage,
+      retryAfterSeconds: Number(error?.retryAfterSeconds || 0)
+    };
+  }
+
+  const selectable = rawModels
+    .filter((model) => Array.isArray(model?.supportedGenerationMethods) && model.supportedGenerationMethods.includes('generateContent'))
+    .map((model) => ({
+      id: String(model.baseModelId || model.name || '').replace(/^models\//i, ''),
+      name: String(model.displayName || model.baseModelId || model.name || '')
+    }))
+    .filter((model) => /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(model.id));
+
+  if (!selectable.length) {
+    return {
+      status: 'no_text_models',
+      httpStatus: 200,
+      code: 'NO_GENERATE_CONTENT_MODELS',
+      modelCount: rawModels.length,
+      selectableCount: 0,
+      message: 'کلید به API دسترسی داشت اما هیچ مدل دارای generateContent در فهرست آن نبود.'
+    };
+  }
+
+  const preference = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+  selectable.sort((a, b) => {
+    const aRank = preference.indexOf(a.id);
+    const bRank = preference.indexOf(b.id);
+    return (aRank < 0 ? 99 : aRank) - (bRank < 0 ? 99 : bRank);
+  });
+
+  let lastError = null;
+  for (const candidate of selectable.slice(0, 3)) {
+    try {
+      await requestGemini({
+        apiKey,
+        model: candidate.id,
+        messages: [{ role: 'user', content: 'Reply with exactly: OK' }],
+        timeoutMs,
+        maxTokens: 8,
+        fetchImpl
+      });
+      return {
+        status: 'valid',
+        httpStatus: 200,
+        code: 'OK',
+        model: candidate.id,
+        modelName: candidate.name,
+        modelCount: rawModels.length,
+        selectableCount: selectable.length,
+        message: `اتصال واقعی به Gemini و تولید پاسخ با مدل ${candidate.id} موفق بود.`
+      };
+    } catch (error) {
+      lastError = error;
+      if (![400, 404].includes(Number(error?.status || 0))) break;
+    }
+  }
+
+  const failedStatus = Number(lastError?.status || 0);
+  const errorMessage = String(lastError?.message || 'Gemini generation test failed')
+    .replaceAll(apiKey, '[redacted]')
+    .slice(0, 420);
+  const invalidGenerationKey = /API_KEY_INVALID|API key not valid|API key expired|API_KEY_EXPIRED/i.test(errorMessage);
+  const mappedStatus = invalidGenerationKey ? 'invalid'
+    : failedStatus === 401 ? 'unauthorized'
+      : failedStatus === 403 ? 'access_denied'
+        : failedStatus === 429 ? 'rate_limited'
+          : lastError?.code === 'TIMEOUT' ? 'timeout'
+            : lastError?.code === 'NETWORK_ERROR' ? 'network_error'
+              : failedStatus >= 500 ? 'service_unavailable'
+                : failedStatus === 404 ? 'model_unavailable'
+                  : 'request_rejected';
+  return {
+    status: mappedStatus,
+    httpStatus: invalidGenerationKey ? 400 : failedStatus,
+    code: invalidGenerationKey ? 'INVALID_API_KEY' : lastError?.code || (failedStatus ? `HTTP_${failedStatus}` : 'GENERATION_TEST_FAILED'),
+    modelCount: rawModels.length,
+    selectableCount: selectable.length,
+    message: errorMessage
+  };
 }
 
 export async function requestGemini({

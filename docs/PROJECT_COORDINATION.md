@@ -880,3 +880,31 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** Merge to main may trigger Altare Auto Deploy. At this log entry, Altare Live SHA has not been confirmed; the user must verify a new successful deployment of commit `0f08680` (or later main commit). Do not claim Telegram UI is updated until that is confirmed.
 - **Next:** Verify Altare deployment logs; add the optional OpenRouter/ManageIt secrets directly in Altare if those providers are to be used; reopen `/owner` and test provider → model selection. No API key should be sent in chat.
 - **Local sync:** User's local working tree is unknown. Do not instruct `git pull` until local changes are checked; safe sync after a clean working tree is `git pull --rebase origin main`.
+
+
+## 2026-12-27T03:42:12.583Z (2026-12-27T05:42:12 EET Europe/Helsinki) — ChatGPT — اصلاح اتصال کلید Gemini و لینک عضویت مستقیم تلگرام
+
+- **Status:** WORK IN PROGRESS on branch `fix/gemini-key-connect-and-telegram-channel-links`; no production change.
+- **Reported defects:** API keys copied from Google AI Studio do not connect; mandatory-channel buttons open Alfredo's external `/join/<token>` URL instead of the channel's own Telegram link, even though membership checking and channel title are correct.
+- **Source findings:** `verifyGeminiKey` reduced Google responses to `valid/invalid/unknown` and treated every HTTP 403 as an invalid key without reading Google's error payload. Bare-key detection only covered a narrow character set. In `checkChannelMembership`, pending channels were assigned `getChannelJoinUrl(...)`, which intentionally returns `PUBLIC_BASE_URL/join/<token>`; this is the exact source of the external button URL.
+- **Planned correction:** Preserve Google's structured status/error code, distinguish invalid key from 401 authentication, 403 project/API access, 429 quota, network and 5xx failures; accept current AI Studio key forms (`AIza...`, `AQ....`) in both direct-paste and `/geminikey` flows; only report a key as connected after a successful Gemini API check. For channel buttons, return validated `https://t.me/...` / `https://telegram.me/...` saved channel URLs directly; retain membership checks. Add regression tests for both issues.
+- **Branch base:** current `main` after PR #8 provider picker merge and its coordination log.
+- **Next:** Implement provider error parsing and key-input handling, direct Telegram channel URLs, regression tests; run Node.js 24 / PostgreSQL 17 CI. Open a PR and merge only after green CI.
+- **Deploy:** NOT DEPLOYED. Altare live status must be checked after merge; do not claim the fixes are active in Telegram until deployment and live tests are confirmed.
+- **Secrets:** Never request or print the user's actual Gemini API key. Redact keys in all provider error messages and logs.
+- **Local sync:** Local working-tree status is unknown; do not suggest pulling until checked.
+
+
+## 2026-12-27T03:48:28.345Z (2026-12-27T05:48:28 EET Europe/Helsinki) — ChatGPT — اصلاح کامل‌تر مسیر Gemini و لینک عضویت
+
+- **Status:** IMPLEMENTED ON BRANCH; awaiting CI.
+- **Gemini key input:** Added a shared validator for legacy `AIza...` and new Google AI Studio `AQ....` authentication-key formats, including direct-paste and `/geminikey` input. The AQ dot prefix and URL-safe characters are covered by regression tests.
+- **Gemini verification:** Replaced the previous one-status check with a structured result. It now fetches all pages of the native `GET /v1beta/models` catalog (up to 30 pages), distinguishes invalid key / authentication / access denied / quota / timeout / network / server failures, then attempts a tiny real native `generateContent` call using one of the returned text-capable models. A key is only saved and reported connected after generation succeeds; the user's actual key is redacted from errors.
+- **Project access handling:** HTTP 403 no longer permanently marks a credential invalid. It places the affected credential or shared project credentials into a temporary cooldown, since a project/API restriction does not prove that the key string itself is malformed. HTTP 401 still marks invalid credentials.
+- **Mandatory-channel buttons:** Root cause confirmed: pending channel entries were assigned Alfredo's tracking URL returned by `getChannelJoinUrl`, not the stored Telegram link. The user-facing buttons now use a validated direct `https://t.me/...` or `https://telegram.me/...` URL. Membership is still checked with Telegram `getChatMember`; the old tracked invite route remains in place for other existing flows but is no longer used as the join button.
+- **Broken-link safety:** External/insecure links are rejected from Telegram button data; if membership is required but no valid Telegram URL exists, the gate remains active and does not silently show the normal start menu.
+- **Files:** `src/ai/key-input.js`, `src/ai/key-pool.js`, `src/ai/providers/gemini.js`, `src/bot/channel-links.js`, `src/bot/channel-gate.js`, `src/bot/keyboards.js`, `src/bot/handlers.js`, `tests/gemini-key-and-channel-links.test.js`, updated `tests/core.test.js`, this log.
+- **Regression tests:** Legacy `AIza` and new `AQ.` formats; paginated model discovery; real text generation before key success; invalid-key vs 403 project denial; 401/429/5xx/network classification; direct Telegram channel URL and rejection of external tracking URLs; mandatory gate remains locked when a saved link is malformed. CI not yet run; no pass claim is made.
+- **Deploy:** NOT DEPLOYED. Branch must pass Node.js 24 / PostgreSQL 17 CI, merge, then Altare must deploy before Telegram behavior can be called fixed.
+- **Next:** Open PR, confirm latest head CI green, merge if green, then check Altare Live SHA and run one redacted AI Studio key through the new verify-and-generate test and one non-member user through the mandatory channel flow. Never ask the user to paste a key into chat.
+- **Local sync:** User's local working tree is unknown; do not advise `git pull` until local changes are checked.
