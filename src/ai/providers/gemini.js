@@ -17,6 +17,46 @@ async function safeErrorBody(response, apiKey) {
   return (await response.text().catch(() => '')).replaceAll(apiKey, '[redacted]').slice(0, 500);
 }
 
+/**
+ * Reads the public egress IP and its best-effort geolocation from the running
+ * host. This is diagnostic metadata only; it never includes or transmits an
+ * API key and must only be surfaced to the platform owner in private chat.
+ */
+export async function getOutboundNetworkInfo({ fetchImpl = fetch, timeoutMs = 6000 } = {}) {
+  try {
+    const response = await fetchImpl('https://ipwho.is/', {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!response.ok) return { available: false, reason: `GEO_LOOKUP_HTTP_${response.status}` };
+
+    const data = await response.json();
+    if (data?.success === false) return { available: false, reason: 'GEO_LOOKUP_REJECTED' };
+
+    const ip = String(data?.ip || '');
+    if (!/^(?:[0-9.]+|[0-9a-f:]+)$/i.test(ip)) {
+      return { available: false, reason: 'GEO_LOOKUP_INVALID_IP' };
+    }
+
+    const connection = data?.connection || {};
+    const clean = (value, max = 120) => String(value || '').replace(/[\r\n<>]/g, ' ').trim().slice(0, max);
+    return {
+      available: true,
+      ip,
+      country: clean(data?.country),
+      countryCode: clean(data?.country_code, 3),
+      region: clean(data?.region),
+      city: clean(data?.city),
+      isp: clean(connection?.isp || connection?.org),
+      organization: clean(connection?.org),
+      asn: clean(connection?.asn, 40)
+    };
+  } catch {
+    return { available: false, reason: 'GEO_LOOKUP_UNAVAILABLE' };
+  }
+}
+
 export function buildGeminiRequestBody(messages, { maxTokens = 700, temperature = 0.85 } = {}) {
   const systemText = [];
   const contents = [];

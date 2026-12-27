@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isPlausibleApiKey, isBareGeminiApiKeyMessage } from '../src/ai/key-input.js';
-import { verifyGeminiKey } from '../src/ai/providers/gemini.js';
+import { verifyGeminiKey, getOutboundNetworkInfo } from '../src/ai/providers/gemini.js';
 import { getTelegramChannelButtonUrl } from '../src/bot/channel-links.js';
 import { startKeyboard } from '../src/bot/keyboards.js';
 
@@ -107,6 +107,47 @@ test('Gemini verification identifies unsupported-region failures without calling
   assert.equal(generationFailure.status, 'location_unsupported');
   assert.equal(generationFailure.code, 'FAILED_PRECONDITION');
   assert.notEqual(generationFailure.status, 'invalid');
+});
+
+
+test('Altare outbound IP diagnostic reports egress country and network without an API key', async () => {
+  let requestedUrl = '';
+  const info = await getOutboundNetworkInfo({
+    fetchImpl: async (url, options) => {
+      requestedUrl = String(url);
+      assert.equal(options.method, 'GET');
+      assert.equal(options.headers.accept, 'application/json');
+      return new Response(JSON.stringify({
+        success: true,
+        ip: '203.0.113.8',
+        country: 'Germany',
+        country_code: 'DE',
+        region: 'Hesse',
+        city: 'Frankfurt',
+        connection: {
+          isp: 'Example Hosting',
+          org: 'Example Network',
+          asn: 64500
+        }
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+  });
+
+  assert.equal(requestedUrl, 'https://ipwho.is/');
+  assert.equal(info.available, true);
+  assert.equal(info.ip, '203.0.113.8');
+  assert.equal(info.countryCode, 'DE');
+  assert.equal(info.city, 'Frankfurt');
+  assert.equal(info.isp, 'Example Hosting');
+  assert.equal(info.asn, '64500');
+});
+
+test('Altare outbound IP diagnostic fails safely when the lookup service is unavailable', async () => {
+  const info = await getOutboundNetworkInfo({
+    fetchImpl: async () => { throw new TypeError('network down'); }
+  });
+  assert.equal(info.available, false);
+  assert.equal(info.reason, 'GEO_LOOKUP_UNAVAILABLE');
 });
 
 test('Gemini verification reports authentication, quota, server and network failures separately', async () => {
