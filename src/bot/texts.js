@@ -63,7 +63,7 @@ export function usageText({ account, subscription, rows }) {
 
 export const memoryText = (rows) => (rows.length
   ? lines('<b>🧠 حافظه بلندمدت Alfredo</b>', '', ...rows.map((r) => `• <code>#${esc(r.id)}</code> [${esc(r.category || 'context')}] ${esc(r.content)}`), '', '<i>برای حذف یک مورد: /forget شناسه</i>')
-  : '<b>🧠 هنوز چیزی در حافظه بلندمدت ثبت نشده.</b>\\n\\nبرای ثبت دستی: <code>/remember متن</code>');
+  : '<b>🧠 هنوز چیزی در حافظه بلندمدت ثبت نشده.</b>\n\nبرای ثبت دستی: <code>/remember متن</code>');
 
 /** Keeps the list under Telegram's limit without cutting through an HTML tag. */
 export function memoryMessage(rows) {
