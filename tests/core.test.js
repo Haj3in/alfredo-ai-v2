@@ -68,17 +68,23 @@ test('spontaneous group participation is separately classified and respects seri
   assert.equal(resolveGroupInvocation({ message: medical, autoEnabled: true, random: () => 0.01 }), null);
 });
 
-test('Gemini key check maps provider answers without spending generation quota', async () => {
-  const check = (status) => verifyGeminiKey('k', { fetchImpl: async (url, options) => {
-    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models');
+test('Gemini key verification distinguishes a bad key from a denied project', async () => {
+  const check = (status, error) => verifyGeminiKey('k', { fetchImpl: async (url, options) => {
+    assert.equal(new URL(String(url)).pathname, '/v1beta/models');
+    assert.equal(new URL(String(url)).searchParams.get('pageSize'), '1');
     assert.equal(options.headers['x-goog-api-key'], 'k');
     assert.equal(options.headers.Authorization, undefined);
-    return { ok: status === 200, status };
+    const body = status === 200
+      ? { models: [{ name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] }] }
+      : { error };
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   } });
-  assert.equal(await check(200), 'valid');
-  assert.equal(await check(400), 'invalid');
-  assert.equal(await check(401), 'unknown'); // fresh AI Studio keys may need propagation time
-  assert.equal(await check(503), 'unknown');
+  assert.equal((await check(200)).status, 'valid');
+  assert.equal((await check(400, { message: 'API key not valid' })).status, 'invalid');
+  assert.equal((await check(401, { status: 'UNAUTHENTICATED', message: 'Key authentication failed.' })).status, 'unauthorized');
+  assert.equal((await check(403, { status: 'PERMISSION_DENIED', message: 'Project access denied.' })).status, 'access_denied');
+  assert.equal((await check(429, { status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded.' })).status, 'rate_limited');
+  assert.equal((await check(503, { status: 'UNAVAILABLE', message: 'Try again.' })).status, 'service_unavailable');
 });
 
 test('a bad Gemini key answered with HTTP 400 is treated as invalid and never echoed', async (t) => {
