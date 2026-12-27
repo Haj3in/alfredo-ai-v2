@@ -7,7 +7,7 @@ import { saveMemory, listMemories, forgetMemory, clearConversationHistory } from
 import { extractExplicitPrivateMemory } from '../memory/extractor.js';
 import { storeCredential, listCredentials, removeCredential, isPlausibleApiKey } from '../ai/key-pool.js';
 import { isBareGeminiApiKeyMessage } from '../ai/key-input.js';
-import { verifyGeminiKey } from '../ai/providers/gemini.js';
+import { verifyGeminiKey, getOutboundNetworkInfo } from '../ai/providers/gemini.js';
 import { setKeySharing, setSharedDailyLimit, sharedPoolOverview } from '../ai/shared-pool.js';
 import { FLAGS, isFeatureEnabled, setFeatureFlag } from '../features/flags.js';
 import { setQuotaExemption, listQuotaExemptions } from '../quotas/exemptions.js';
@@ -206,7 +206,32 @@ async function handleApiKey(ctx, args, verifyKey) {
       message: 'درخواست بررسی کلید کامل نشد.'
     };
   }
-  if (verdict?.status !== 'valid') return ctx.reply(geminiKeyVerificationMessage(verdict), HTML);
+  if (verdict?.status !== 'valid') {
+    let message = geminiKeyVerificationMessage(verdict);
+    if (owner && verdict?.status === 'location_unsupported') {
+      const network = await getOutboundNetworkInfo();
+      const networkLines = network.available
+        ? [
+            '',
+            '',
+            '<b>🌐 اطلاعات خروجی سرور Altare</b>',
+            `IP: <code>${esc(network.ip)}</code>`,
+            `کشور: ${esc(network.country || 'نامشخص')} (${esc(network.countryCode || '--')})`,
+            `استان/شهر: ${esc([network.region, network.city].filter(Boolean).join('، ') || 'نامشخص')}`,
+            `ISP/سازمان: ${esc(network.isp || network.organization || 'نامشخص')}`,
+            `ASN: <code>${esc(network.asn || 'نامشخص')}</code>`,
+            '<i>این نتیجه از سرویس مکان‌یابی مستقل است و ممکن است با تشخیص مکانی Google فرق داشته باشد.</i>'
+          ].join('\\n')
+        : [
+            '',
+            '',
+            '<b>🌐 اطلاعات خروجی سرور Altare</b>',
+            'سرویس تشخیص IP نتوانست اطلاعات شبکه را دریافت کند.'
+          ].join('\\n');
+      message += networkLines;
+    }
+    return ctx.reply(message, HTML);
+  }
   try {
     if (owner) {
       const row = await addSystemGeminiKey({ projectId, apiKey: key, model: model || null });
