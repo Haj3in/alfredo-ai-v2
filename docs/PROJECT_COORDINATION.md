@@ -993,3 +993,12 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 **Known operational prerequisite:** For ordinary group messages and automatic participation, Telegram BotFather Privacy Mode must be disabled or the bot must have sufficient group permissions. Mention/reply may still arrive while Privacy Mode is enabled, but normal messages will not.
 
 **Validation status:** Automated CI and live Telegram group test are pending. Do not deploy or merge until CI passes and group behavior is tested in a real test group. No production secrets or database values were changed.
+
+
+### Validation update — 2026-12-27 08:31 Europe/Helsinki
+
+- Renumbered the new schema migration to `004_group_mention_toggle.sql` so it follows the existing migration sequence.
+- Added PostgreSQL integration coverage for independent private/group token caps, persistence, invalid values, owner token-cap menu rendering, and binder-only group setting changes.
+- Corrected two issues found during CI: JavaScript syntax in the username fallback and owner command registration, then adjusted the group settings heading to preserve existing integration expectations.
+- Final GitHub Actions run #53 on the current PR head: **72 passed, 0 failed, 0 skipped** (Node.js 24, PostgreSQL 17).
+- **Not yet performed:** live Telegram group test, BotFather Privacy Mode verification, production deployment. PR #15 remains Draft and unmerged.
