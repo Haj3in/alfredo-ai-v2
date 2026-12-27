@@ -68,17 +68,26 @@ test('spontaneous group participation is separately classified and respects seri
   assert.equal(resolveGroupInvocation({ message: medical, autoEnabled: true, random: () => 0.01 }), null);
 });
 
-test('Gemini key verification distinguishes a bad key from a denied project', async () => {
-  const check = (status, error) => verifyGeminiKey('k', { fetchImpl: async (url, options) => {
-    assert.equal(new URL(String(url)).pathname, '/v1beta/models');
-    assert.equal(new URL(String(url)).searchParams.get('pageSize'), '1');
-    assert.equal(options.headers['x-goog-api-key'], 'k');
-    assert.equal(options.headers.Authorization, undefined);
-    const body = status === 200
-      ? { models: [{ name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] }] }
-      : { error };
-    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  } });
+test('Gemini key verification distinguishes a bad key from a denied project and checks generation', async () => {
+  const check = (status, error) => {
+    const calls = [];
+    return verifyGeminiKey('k', { fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options });
+      assert.equal(options.headers['x-goog-api-key'], 'k');
+      assert.equal(options.headers.Authorization, undefined);
+      if (options.method === 'POST') {
+        return new Response(JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'OK' }] } }]
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      assert.equal(new URL(String(url)).pathname, '/v1beta/models');
+      assert.equal(new URL(String(url)).searchParams.get('pageSize'), '100');
+      const body = status === 200
+        ? { models: [{ name: 'models/gemini-3.5-flash-lite', baseModelId: 'gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] }] }
+        : { error };
+      return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    } });
+  };
   assert.equal((await check(200)).status, 'valid');
   assert.equal((await check(400, { message: 'API key not valid' })).status, 'invalid');
   assert.equal((await check(401, { status: 'UNAUTHENTICATED', message: 'Key authentication failed.' })).status, 'unauthorized');
