@@ -23,7 +23,7 @@ async function logUsage({ requestId, userId, chatId, provider = 'gemini', model,
  * first. If the selected hosted provider fails, the platform Gemini pool and
  * the explicitly shared Gemini pool remain available as fallbacks.
  */
-export async function generateCompletion({ userId, chatId, chatType, messages, preferredModel = null }, { send = requestGemini } = {}) {
+export async function generateCompletion({ userId, chatId, chatType, messages, preferredModel = null, maxOutputTokens = env.aiMaxOutputTokens }, { send = requestGemini } = {}) {
   const requestId = randomUUID();
   const errors = [];
   const isPrivate = chatType === 'private';
@@ -65,7 +65,7 @@ export async function generateCompletion({ userId, chatId, chatType, messages, p
         model,
         messages,
         timeoutMs: env.aiRequestTimeoutMs,
-        maxTokens: env.aiMaxOutputTokens
+        maxTokens: maxOutputTokens
       });
     } catch (error) {
       errors.push(`${source} Gemini credential ${credential.id}: ${error.message}`);
