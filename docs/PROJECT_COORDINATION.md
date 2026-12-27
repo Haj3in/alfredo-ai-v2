@@ -1002,3 +1002,14 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - Corrected two issues found during CI: JavaScript syntax in the username fallback and owner command registration, then adjusted the group settings heading to preserve existing integration expectations.
 - Final GitHub Actions run #53 on the current PR head: **72 passed, 0 failed, 0 skipped** (Node.js 24, PostgreSQL 17).
 - **Not yet performed:** live Telegram group test, BotFather Privacy Mode verification, production deployment. PR #15 remains Draft and unmerged.
+
+
+### Behavior and memory correction — 2026-12-27 09:16 Europe/Helsinki — ChatGPT
+
+- **Unfiltered personality:** Tightened the unfiltered profile: default one-sentence punchline for jokes/banter, direct entry without filler or explaining the joke, and freer natural Persian profanity in friendly banter. Longer answers remain available when the request genuinely needs information or analysis.
+- **Memory capture:** Expanded private-chat automatic extraction for occupation, education, work, interests, preferences, projects, and explicit “remember this” phrasing. Capture is based only on the user's own message; a persistence failure does not produce a false confirmation.
+- **Memory retrieval:** Stable context/project facts are prioritized in the long-term memory context and /memory listing. The system prompt now distinguishes recent conversation history from persisted long-term memories and tells Alfredo not to claim an item is remembered unless it appears in the supplied memory block. Disabled memory is described as disabled, not as an empty store.
+- **Group invocation:** Added Persian spelling variants and natural lead-ins for Alfredo vocatives; added regression cases for “الفردو خوبی؟”, Latin “Alfredo خوبی؟”, long messages beginning with Alfredo, and non-vocative incidental mentions.
+- **Tests:** Added tests/memory-extractor.test.js and expanded tests/group-invocation.test.js. The relevant extraction and invocation cases were manually exercised in Node and passed. The full npm run check suite has not been run on this head; GitHub reports no workflow run/status for the latest commit.
+- **Operational caveat:** If Alfredo still does not receive a plain-text group message such as “الفردو خوبی؟”, verify BotFather /setprivacy is set to Disable (or make Alfredo a group admin). Telegram requires removing and re-adding the bot after changing Privacy Mode. This is a Telegram delivery setting; application code cannot process an update Telegram never sends.
+- **Status:** PR #15 remains Draft and unmerged. No production deployment or database migration was performed.
