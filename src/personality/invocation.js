@@ -41,7 +41,7 @@ function hasTelegramMention(message, botUsername, botId) {
     if (token.replace(/^@/, '').toLowerCase() === username) return true;
   }
   return Boolean(username && /^[a-z0-9_]{5,32}$/i.test(username)
-    && new RegExp(\`@\${username}(?=$|[^a-z0-9_])\`, 'i').test(raw));
+    && new RegExp('@' + username + '(?=$|[^a-z0-9_])', 'i').test(raw));
 }
 
 export function isAddressingAlfredo(message, botUsername = '', botId = null) {
