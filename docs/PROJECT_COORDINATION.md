@@ -970,3 +970,26 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Failure:** `npm run check` در Altare با متغیرهای `GEMINI_RELAY_*` اجرا می‌شود؛ تست مسیر مستقیم در `tests/core.test.js` از محیط می‌خواند و رد می‌شد. نسخهٔ قبلی همچنان در حال اجرا بود.
 - **Fix:** تست، route مستقیم را صریح می‌دهد. کد ربات تغییری نکرد.
 - **Validation:** محلی، ۴۹/۴۹ (بدون integration) با و بدون متغیرهای relay.
+
+
+---
+
+## Change Log — 2026-12-27 (Europe/Helsinki) — ChatGPT — Group interaction recovery (PR pending)
+
+**Branch:** `fix/group-interaction-and-token-caps`
+
+**Scope:** Restore group invocation detection and simplify group settings; add owner-configurable output token caps.
+
+**Changes committed on the feature branch:**
+- Invocation detection now checks Telegram `mention` and `text_mention` entities, reply-to-bot numeric ID, natural Persian/Latin vocatives, and caption entities. Telegram UTF-16 offsets are handled with JavaScript string slicing.
+- Group message intake now handles text and caption-bearing messages rather than text-only updates.
+- Direct mention/reply and automatic participation are separate switches. The legacy `ai_enabled` value is migrated into `mention_enabled`; automatic participation retains its own opt-in, 7% chance and daily/cooldown controls.
+- Group settings are restricted to the user recorded as the group binder, plus Platform Owner. The group menu exposes profile, politeness intensity, memory, auto participation, and mention/reply controls.
+- `my_chat_member` updates can register the adding administrator as initial group owner without overwriting an existing owner; webhook allowed updates include this update type.
+- Added persistent `global_settings.ai_token_caps` values for private and group output limits, owner menu controls, and `/tokencap private|group N` for custom values. Defaults: private 512, group direct 400; automatic group replies remain capped at 128 or the lower owner-set group cap.
+- Scoped output caps are passed through the queue and orchestrator to Gemini, OpenRouter, and ManageIt; quota reservation estimates use the same effective output cap.
+- Added focused Telegram invocation tests.
+
+**Known operational prerequisite:** For ordinary group messages and automatic participation, Telegram BotFather Privacy Mode must be disabled or the bot must have sufficient group permissions. Mention/reply may still arrive while Privacy Mode is enabled, but normal messages will not.
+
+**Validation status:** Automated CI and live Telegram group test are pending. Do not deploy or merge until CI passes and group behavior is tested in a real test group. No production secrets or database values were changed.
