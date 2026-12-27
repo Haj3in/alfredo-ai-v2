@@ -69,11 +69,12 @@ test('spontaneous group participation is separately classified and respects seri
 });
 
 test('Gemini key verification distinguishes a bad key from a denied project and checks generation', async () => {
+  const testApiKey = `AIzaSy${'Z'.repeat(35)}`;
   const check = (status, error) => {
     const calls = [];
-    return verifyGeminiKey('k', { fetchImpl: async (url, options) => {
+    return verifyGeminiKey(testApiKey, { fetchImpl: async (url, options) => {
       calls.push({ url: String(url), options });
-      assert.equal(options.headers['x-goog-api-key'], 'k');
+      assert.equal(options.headers['x-goog-api-key'], testApiKey);
       assert.equal(options.headers.Authorization, undefined);
       if (options.method === 'POST') {
         return new Response(JSON.stringify({
