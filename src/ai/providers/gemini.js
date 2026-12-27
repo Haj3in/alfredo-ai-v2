@@ -161,23 +161,23 @@ export async function verifyGeminiKey(apiKey, { timeoutMs = 12000, fetchImpl = f
       maxPages: 30
     });
   } catch (error) {
-    const errorMessage = String(error?.message || 'Gemini model list request failed').replaceAll(apiKey, '[redacted]').slice(0, 420);
-    const originalHttpStatus = Number(errorMessage.match(/HTTP (\d{3})/i)?.[1] || error?.status || 0);
-    const invalidKey = /API_KEY_INVALID|API key not valid|API key expired|API_KEY_EXPIRED/i.test(errorMessage);
-    const status = invalidKey ? 'invalid'
-      : error?.code === 'TIMEOUT' ? 'timeout'
-        : error?.code === 'NETWORK_ERROR' ? 'network_error'
-          : originalHttpStatus === 401 ? 'unauthorized'
-            : originalHttpStatus === 403 ? 'access_denied'
-              : originalHttpStatus === 429 ? 'rate_limited'
-                : originalHttpStatus >= 500 ? 'service_unavailable'
-                  : originalHttpStatus === 400 ? 'request_rejected'
-                    : 'unknown';
+    const errorMessage = String(error?.message || 'Gemini model list request failed')
+      .replaceAll(apiKey, '[redacted]')
+      .slice(0, 420);
+    const httpMatch = errorMessage.match(/HTTP (\d{3})/i);
+    const originalHttpStatus = Number(httpMatch?.[1] || error?.status || 0);
+    const responseBody = errorMessage.replace(/^Gemini model list HTTP \d{3}:\\s*/i, '');
+    const parsedError = parseGoogleError(responseBody);
+    const status = error?.code === 'TIMEOUT' ? 'timeout'
+      : error?.code === 'NETWORK_ERROR' ? 'network_error'
+        : classifyGeminiKeyFailure(originalHttpStatus, responseBody);
+    const code = parsedError.code
+      || (status === 'invalid' ? 'INVALID_API_KEY' : error?.code || (originalHttpStatus ? `HTTP_${originalHttpStatus}` : 'MODEL_LIST_FAILED'));
     return {
       status,
       httpStatus: originalHttpStatus,
-      code: error?.code || (originalHttpStatus ? `HTTP_${originalHttpStatus}` : 'MODEL_LIST_FAILED'),
-      message: errorMessage,
+      code,
+      message: parsedError.message || errorMessage,
       retryAfterSeconds: Number(error?.retryAfterSeconds || 0)
     };
   }
