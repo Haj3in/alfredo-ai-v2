@@ -1170,3 +1170,12 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - Added a tested research-intent helper so explicit image lookup requests can enable Google Search grounding while ordinary photo analysis stays vision-only.
 - No reverse-image-search provider was added; identification relies on Gemini Vision plus grounded web search.
 - Changes are isolated to the private request path; public and group behavior remains unchanged.
+
+
+## 2026-12-28 — ChatGPT — Phase 6 follow-up: private model catalogue and live test
+
+- Added Owner-only `/privatemodel list`, `/privatemodel list refresh`, and `/privatemodel test MODEL` commands in the private chat.
+- Model selection now validates the preferred model and up to three fallbacks against the current selectable Gemini text-generation catalogue; unknown and non-text models are rejected.
+- The live test uses one eligible system Gemini credential and a minimal request; API keys are not displayed or logged by this feature.
+- Added unit tests for valid, unknown, non-text and empty-catalogue selections.
+- Validation: tests added; GitHub Actions status must be checked on the new head. No production migration, merge, or deploy.
