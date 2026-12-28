@@ -61,7 +61,7 @@ export function advanceTargetedState(previous, targeted, now = new Date(), {
 } = {}) {
   const time = now.getTime();
   const timestamp = (value) => value ? new Date(value).getTime() : 0;
-  if (timestamp(previous?.muted_until) > time) return { action: 'silent', state: previous };
+  if (autoMuteEnabled && timestamp(previous?.muted_until) > time) return { action: 'silent', state: previous };
   if (!targeted) return { action: 'allow', state: null };
   const reset = !previous || time - timestamp(previous.window_started_at) >= WINDOW_MS;
   const state = {
