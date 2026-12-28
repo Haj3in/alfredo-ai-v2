@@ -1052,3 +1052,10 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - Reviewed the combined diff and recorded the Telegram formatting roadmap. No merge or deployment was performed.
 - Validation environment: Node.js 24.24.0 and disposable PostgreSQL 17.12. Full npm run check: 88 passed, 0 failed, 0 skipped before final documentation-only update.
 - Remaining verification: live Telegram behavior and the original production memory report.
+
+## 1405-10-07T05:39:20Z — Codex — AI-assisted private memory learning
+
+- Adapted the Nazgol handoff's structured reply and evidence-based memory suggestions to Alfredo's existing provider and PostgreSQL pipeline. Private replies can propose up to two durable facts from the current user message. No additional model call is made.
+- Validated evidence against the current message, rejected sensitive content and unsupported categories, and skipped duplicates. Group conversations do not collect personal memories. Existing deterministic capture remains available.
+- Files: src/memory/learned-facts.js, src/memory/repository.js, src/queue/worker.js, tests/learned-facts.test.js, tests/integration.test.js, this document.
+- Validation: Node.js 24.24.0 and disposable PostgreSQL 17.12, npm run check: 92 passed, 0 failed, 0 skipped. Live provider and Telegram behavior remain unverified. No deployment performed.

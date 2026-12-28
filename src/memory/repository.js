@@ -1,5 +1,6 @@
 import { pool, withTransaction } from '../database/pool.js';
 import { conversationScope } from './scopes.js';
+import { groundedMemoryUpdates, normalizeEvidence } from './learned-facts.js';
 export { conversationScope } from './scopes.js';
 
 export async function getMemoryContext(chat, userId) {
@@ -88,6 +89,22 @@ export async function listMemories(chat, userId) {
     [scope.type, scope.id]
   );
   return result.rows;
+}
+
+export async function saveLearnedMemories({ chat, userId, userText, updates }) {
+  if (chat?.type !== 'private') return 0;
+  const candidates = groundedMemoryUpdates(updates, userText);
+  if (!candidates.length) return 0;
+  const existing = new Set((await listMemories(chat, userId)).map(row => normalizeEvidence(row.content)));
+  let saved = 0;
+  for (const candidate of candidates) {
+    const key = normalizeEvidence(candidate.content);
+    if (existing.has(key)) continue;
+    await saveMemory({ chat, userId, ...candidate });
+    existing.add(key);
+    saved += 1;
+  }
+  return saved;
 }
 
 export async function forgetMemory(chat, userId, id = null) {

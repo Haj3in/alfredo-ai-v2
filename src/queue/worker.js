@@ -3,7 +3,8 @@ import { pool } from '../database/pool.js';
 import { env } from '../config/env.js';
 import { buildPersonalityPrompt } from '../personality/profiles.js';
 import { buildConversationMessages } from '../memory/context.js';
-import { saveConversationTurn } from '../memory/repository.js';
+import { saveConversationTurn, saveLearnedMemories } from '../memory/repository.js';
+import { memoryLearningInstruction, parseLearnedReply } from '../memory/learned-facts.js';
 import { reserveQuota, finishQuota } from '../quotas/manager.js';
 import { generateCompletion } from '../ai/orchestrator.js';
 import { maybeGetAd, recordAdImpression } from '../ads/service.js';
@@ -117,6 +118,7 @@ export async function processAiReply(bot, payload) {
   const personality = buildPersonalityPrompt({ ...tone, displayName: 'Alfredo' });
   const memoryEnabled = chatType === 'private' || groupSettings?.memory_enabled !== false;
   const messages = await buildConversationMessages({ chat: message.chat, userId, userText: messageText, personality, memoryEnabled });
+  if (chatType === 'private') messages.splice(1, 0, { role: 'system', content: memoryLearningInstruction() });
   const tokenCaps = await getAiTokenCaps();
   const maxOutputTokens = chatType === 'private' ? tokenCaps.private : (mode === 'auto' ? Math.min(tokenCaps.group, 128) : tokenCaps.group);
   // Match Stage 35's Gemini-only group limits; private chats and hosted providers keep their existing caps.
@@ -164,6 +166,12 @@ export async function processAiReply(bot, payload) {
   // One model request is one quota unit, even if the answer cannot be delivered by Telegram.
   await finishQuota(reservation, { commit: true, tokens: result.totalTokens })
     .catch((error) => console.error('[quota] successful model request could not be committed', error.message));
+  if (chatType === 'private') {
+    const learned = parseLearnedReply(result.answer);
+    result.answer = learned.answer || 'ببخشید، نتونستم پاسخ رو درست آماده کنم. دوباره امتحان کن.';
+    await saveLearnedMemories({ chat: message.chat, userId, userText: messageText, updates: learned.updates })
+      .catch((error) => console.error('[memory] model-proposed save failed', String(error?.code || 'unknown').slice(0, 32)));
+  }
   if (mode === 'auto' && String(result.answer || '').trim() === '[[NO_REPLY]]') return;
   const autoReplyHash = mode === 'auto'
     ? createHash('sha256').update(String(result.answer || '').toLowerCase().replace(/\s+/g, ' ').trim()).digest('hex')
