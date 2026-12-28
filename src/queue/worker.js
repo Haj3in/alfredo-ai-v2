@@ -9,6 +9,7 @@ import { reserveQuota, finishQuota } from '../quotas/manager.js';
 import { generateCompletion } from '../ai/orchestrator.js';
 import { maybeGetAd, recordAdImpression } from '../ads/service.js';
 import { HTML, esc } from '../bot/html.js';
+import { formatAiResponse } from '../bot/format-ai-response.js';
 import { checkTargetedSpam } from '../bot/targeted-spam.js';
 import { QUOTA_EXCEEDED, AI_UNAVAILABLE } from '../bot/texts.js';
 import { claimJob, completeJob, retryJob, enqueueJob, extendJobLock } from './repository.js';
@@ -178,9 +179,13 @@ export async function processAiReply(bot, payload) {
     : null;
   if (mode === 'auto' && groupSettings.last_auto_reply_hash === autoReplyHash) return;
   try {
-    await bot.api.sendMessage(chatId, result.answer.slice(0, 3900), {
-      reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true }
-    });
+    const chunks = formatAiResponse(result.answer);
+    for (const [index, chunk] of chunks.entries()) {
+      await bot.api.sendMessage(chatId, chunk, {
+        ...HTML,
+        ...(index === 0 ? { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } } : {})
+      });
+    }
   } catch (error) {
     console.error('[telegram] AI answer delivery failed after successful generation', error);
     return;

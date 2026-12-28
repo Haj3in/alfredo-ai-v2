@@ -56,7 +56,7 @@ test('PostgreSQL integration', { skip }, async (t) => {
     await migrate();
     const [row] = await q("SELECT status,disabled_reason,encrypted_secret,is_shared FROM api_credentials WHERE provider='openrouter'");
     assert.deepEqual(row, { status: 'disabled', disabled_reason: 'openrouter_retired', encrypted_secret: secret, is_shared: false });
-    assert.equal((await q('SELECT count(*)::int AS n FROM schema_migrations'))[0].n, 5);
+    assert.equal((await q('SELECT count(*)::int AS n FROM schema_migrations'))[0].n, 6);
     assert.equal((await q("SELECT count(*)::int AS n FROM required_channels WHERE chat_id='@legacy_channel'"))[0].n, 1);
     await pool.query("DELETE FROM required_channels WHERE chat_id='@legacy_channel'");
     await pool.query("UPDATE global_settings SET value=jsonb_build_object('enabled',false,'channel_id','@legacy_channel','channel_url','https://t.me/legacy_channel') WHERE key='channel_gate'");
@@ -69,7 +69,7 @@ test('PostgreSQL integration', { skip }, async (t) => {
     const { checkTargetedSpam } = await import('../src/bot/targeted-spam.js');
     const { processAiReply } = await import('../src/queue/worker.js');
     const scope = { chatId: '-100111', userId: '222111' };
-    for (const action of ['allow', 'allow', 'warn', 'allow', 'mute']) {
+    for (const action of [...Array(6).fill('allow'), 'mute']) {
       assert.equal((await checkTargetedSpam({ ...scope, targeted: true })).action, action);
     }
     assert.equal((await checkTargetedSpam({ ...scope, targeted: false })).action, 'silent');
@@ -79,6 +79,16 @@ test('PostgreSQL integration', { skip }, async (t) => {
     await processAiReply(null, { ...scope, chatType: 'group' });
     await pool.query('UPDATE targeted_conversation_mutes SET muted_until=now()-interval \'1 second\' WHERE chat_id=$1 AND user_id=$2', [scope.chatId, scope.userId]);
     assert.equal((await checkTargetedSpam({ ...scope, targeted: false })).action, 'allow');
+  });
+
+  await t.test('rapid duplicate messages get one cooldown scoped to the sender and chat', async () => {
+    const { checkTargetedSpam } = await import('../src/bot/targeted-spam.js');
+    const scope = { chatId: '-1001119', userId: '222119', targeted: false, repeatText: 'همون حرف قبلی رو میگم' };
+    for (const action of [...Array(6).fill('allow'), 'mute', 'silent']) {
+      assert.equal((await checkTargetedSpam(scope)).action, action);
+    }
+    assert.equal((await checkTargetedSpam({ ...scope, userId: '222120' })).action, 'allow');
+    assert.equal((await checkTargetedSpam({ ...scope, chatId: '-1001120' })).action, 'allow');
   });
 
   await t.test('migration 003 adds multi-channel gate and tracks clicks plus attributed members', async () => {

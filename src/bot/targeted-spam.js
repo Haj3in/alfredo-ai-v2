@@ -1,9 +1,12 @@
 import { pool, withTransaction } from '../database/pool.js';
-import { advanceTargetedState } from './targeted-spam-policy.js';
-export { isTargetedInsult } from './targeted-spam-policy.js';
+import { createHash } from 'node:crypto';
+import { advanceTargetedState, advanceRepeatWindow, repeatFingerprintText, startConversationMute, CONVERSATION_THRESHOLD } from './targeted-spam-policy.js';
+export { isTargetedInsult, isArgumentBait } from './targeted-spam-policy.js';
 
-export async function checkTargetedSpam({ chatId, userId, targeted }) {
-  if (!targeted) {
+export async function checkTargetedSpam({ chatId, userId, targeted, repeatText = null }) {
+  const repeatValue = repeatFingerprintText(repeatText);
+  const repeatHash = repeatValue ? createHash('sha256').update(repeatValue).digest('hex') : null;
+  if (!targeted && repeatText === null) {
     const result = await pool.query(
       'SELECT muted_until FROM targeted_conversation_mutes WHERE chat_id=$1 AND user_id=$2 AND muted_until > now()',
       [chatId, userId]
@@ -18,7 +21,12 @@ export async function checkTargetedSpam({ chatId, userId, targeted }) {
     const result = await client.query(
       'SELECT * FROM targeted_conversation_mutes WHERE chat_id=$1 AND user_id=$2 FOR UPDATE', [chatId, userId]
     );
-    const decision = advanceTargetedState(result.rows[0], true);
+    const previous = result.rows[0];
+    if (previous.muted_until && new Date(previous.muted_until).getTime() > Date.now()) return { action: 'silent' };
+    const repeat = advanceRepeatWindow(previous, repeatHash);
+    const decision = repeat.repeat_count >= CONVERSATION_THRESHOLD
+      ? startConversationMute(previous)
+      : advanceTargetedState(previous, Boolean(targeted));
     if (decision.state && decision.action !== 'silent') {
       const s = decision.state;
       await client.query(
@@ -28,6 +36,11 @@ export async function checkTargetedSpam({ chatId, userId, targeted }) {
           s.warned, s.mute_level, s.last_mute_at, s.muted_until]
       );
     }
+    const nextRepeat = decision.action === 'mute' ? { repeat_hash: null, repeat_count: 0, repeat_started_at: null } : repeat;
+    await client.query(
+      'UPDATE targeted_conversation_mutes SET repeat_hash=$3,repeat_count=$4,repeat_started_at=$5 WHERE chat_id=$1 AND user_id=$2',
+      [chatId, userId, nextRepeat.repeat_hash, nextRepeat.repeat_count, nextRepeat.repeat_started_at]
+    );
     return { action: decision.action, minutes: decision.minutes };
   });
 }
