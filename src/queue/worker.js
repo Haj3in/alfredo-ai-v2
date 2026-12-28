@@ -18,6 +18,7 @@ import { getUserSettings, getGroupSettings, isBlocked } from '../database/reposi
 import { getAiTokenCaps } from '../ai/token-caps.js';
 import { getPrivateChatAccess } from '../private-mode/service.js';
 import { getPrivateSettings } from '../private-mode/settings.js';
+import { requestsWebResearch } from '../private-mode/research.js';
 
 // Errors raised around private content may quote it, so only a short code is ever logged or stored.
 const errorCode = (error) => (/^[A-Z0-9_]{1,40}$/i.test(String(error?.code || error?.error_code || ''))
@@ -25,11 +26,7 @@ const errorCode = (error) => (/^[A-Z0-9_]{1,40}$/i.test(String(error?.code || er
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Search is opt-in per request; ordinary private chat does not trigger web grounding.
-function requestsWebResearch(text) {
-  const value = String(text || '').toLowerCase();
-  return /(?:جست.?وجو|سرچ|تحقیق|بررس(?:ی|ش) کن|منابع(?: معتبر)?|آخرین (?:خبر|وضعیت|اطلاعات)|جدیدترین|امروز|همین الان|اخیراً|خبرهای|fact.?check|research|search the web|look up|latest (?:news|updates)|sources?)/i.test(value);
-}
+// Search intent is isolated in a tested helper; ordinary image analysis stays vision-only.
 let broadcastBusy = false;
 
 async function reserveAutoGroupAttempt(chatId) {
@@ -220,7 +217,7 @@ export async function processAiReply(bot, payload) {
     // Private content goes only to Gemini, and never through another user's shared key.
     result = await generateCompletion({
       userId, chatId, chatType, messages, maxOutputTokens, geminiMaxOutputTokens,
-      ...(isPrivateProfile ? { allowShared: false, allowHosted: false, beforeAttempt: stillAllowed, preferredModel: userSettings.preferred_ai_model || null, fallbackModels: userSettings.fallback_ai_models || [], enableGoogleSearch: requestsWebResearch(messageText) } : {})
+      ...(isPrivateProfile ? { allowShared: false, allowHosted: false, beforeAttempt: stillAllowed, preferredModel: userSettings.preferred_ai_model || null, fallbackModels: userSettings.fallback_ai_models || [], enableGoogleSearch: requestsWebResearch(messageText, { hasImage: Boolean(payload.image) }) } : {})
     });
   } catch (error) {
     await finishQuota(reservation, { commit: false }).catch(() => {});
