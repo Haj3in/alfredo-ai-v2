@@ -112,7 +112,7 @@ export function buildGeminiRequestBody(messages, { maxTokens = 700, temperature 
   if (systemText.length) {
     body.systemInstruction = { parts: [{ text: systemText.join('\n\n') }] };
   }
-  if (enableGoogleSearch) body.tools = [{ google_search: {} }];
+  if (enableGoogleSearch) body.tools = [{ googleSearch: {} }];
   return body;
 }
 
