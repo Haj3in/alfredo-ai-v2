@@ -1013,6 +1013,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     const photo = Array.isArray(ctx.message.photo) ? ctx.message.photo.at(-1) : null;
     const text = String(ctx.message.text ?? ctx.message.caption ?? '');
     if (photo && ctx.chat.type === 'private' && ctx.from && !ctx.from.is_bot) {
+      if (!(await getPrivateChatAccess(ctx.chat, ctx.from.id))) return;
       return handlePrivateText(ctx, text, { fileId: photo.file_id, mimeType: 'image/jpeg', fileSize: photo.file_size || null });
     }
     if (!text.trim()) return;
