@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { pool } from '../database/pool.js';
 import { env } from '../config/env.js';
 import { buildPersonalityPrompt } from '../personality/profiles.js';
+import { buildPrivatePersonalityPrompt } from '../private-mode/personality.js';
 import { buildConversationMessages } from '../memory/context.js';
 import { saveConversationTurn, saveLearnedMemories } from '../memory/repository.js';
 import { memoryLearningInstruction, parseLearnedReply } from '../memory/learned-facts.js';
@@ -131,7 +132,9 @@ export async function processAiReply(bot, payload) {
   const tone = chatType === 'private'
     ? { profile: userSettings.tone_profile, intensity: userSettings.tone_intensity }
     : { profile: groupSettings.tone_profile, intensity: groupSettings.tone_intensity };
-  const personality = buildPersonalityPrompt({ ...tone, displayName: 'Alfredo' });
+  const personality = isPrivateProfile
+    ? buildPrivatePersonalityPrompt({ ...tone, displayName: 'Alfredo' })
+    : buildPersonalityPrompt({ ...tone, displayName: 'Alfredo' });
   const memoryEnabled = chatType === 'private' || groupSettings?.memory_enabled !== false;
   const messages = await buildConversationMessages({ chat: message.chat, userId, userText: messageText, personality, memoryEnabled, profile });
   if (chatType === 'private') messages.splice(1, 0, { role: 'system', content: memoryLearningInstruction() });
