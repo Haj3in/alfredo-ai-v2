@@ -1059,3 +1059,15 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - Validated evidence against the current message, rejected sensitive content and unsupported categories, and skipped duplicates. Group conversations do not collect personal memories. Existing deterministic capture remains available.
 - Files: src/memory/learned-facts.js, src/memory/repository.js, src/queue/worker.js, tests/learned-facts.test.js, tests/integration.test.js, this document.
 - Validation: Node.js 24.24.0 and disposable PostgreSQL 17.12, npm run check: 92 passed, 0 failed, 0 skipped. Live provider and Telegram behavior remain unverified. No deployment performed.
+## 2026-12-28T06:06:06Z — Codex — Conversation cooldown after repeated spam
+
+- Seven targeted insults or narrow argument-bait phrases within 60 seconds trigger one playful reply followed by a scoped 2/5/10-minute cooldown. Seven identical non-question messages within 30 seconds also trigger cooldown. Ordinary disagreement and commands remain available.
+- Repeat detection stores a message fingerprint and window in PostgreSQL. Queued replies already check the active cooldown before AI work.
+- Files: migrations/006_conversation_repeat_window.sql, src/bot/targeted-spam-policy.js, src/bot/targeted-spam.js, src/bot/handlers.js, tests/targeted-spam.test.js, tests/integration.test.js, this document.
+- Validation: Node.js 24 and PostgreSQL 17, npm run check: 90 passed, 0 failed, 0 skipped. Live Telegram behavior has not been tested. No merge or deployment performed.
+
+## 2026-12-28T06:06:06Z — Codex — Telegram AI response formatting
+
+- Converted model Markdown headings, emphasis, lists, links and code into escaped Telegram HTML. Long replies split with balanced tags. The model is guided to use occasional context-appropriate emoji.
+- Files: src/bot/format-ai-response.js, src/queue/worker.js, src/personality/profiles.js, tests/format-ai-response.test.js, this document.
+- Validation: Node.js 24 and PostgreSQL 17, npm run check: 93 passed, 0 failed, 0 skipped. Telegram live rendering remains unverified. No deployment performed.
