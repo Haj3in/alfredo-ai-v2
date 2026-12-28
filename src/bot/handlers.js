@@ -610,7 +610,10 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
   bot.command('usage', async (ctx) => ctx.reply(await usageScreen(ctx), HTML));
   bot.command('memory', async (ctx) => {
     if (!privateChat(ctx) && (await getGroupSettings(ctx.chat.id)).memory_enabled === false) return ctx.reply('حافظه این گروه خاموشه.');
-    return ctx.reply(T.memoryMessage(await listMemories(ctx.chat, ctx.from.id, (await activeAccess(ctx)).profile, (await activeAccess(ctx)).grant)), HTML);
+    const access = await activeAccess(ctx);
+    const memories = await listMemories(ctx.chat, ctx.from.id, access.profile, access.grant).catch(ifRevoked(null));
+    if (!memories) return ctx.reply(NOT_APPLIED);
+    return ctx.reply(T.memoryMessage(memories), HTML);
   });
   bot.command('clearhistory', async (ctx) => {
     if (!privateChat(ctx)) {
