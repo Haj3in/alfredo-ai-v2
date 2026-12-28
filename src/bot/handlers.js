@@ -795,7 +795,9 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     if (action === 'apikey_help') return showKeys(ctx, { edit: true });
     if (action === 'usage') return screen(await usageScreen(ctx), backKeyboard());
     if (action === 'memory') {
-      const rows = await listMemories(ctx.chat, ctx.from.id, (await activeAccess(ctx)).profile);
+      const access = await activeAccess(ctx);
+      const rows = await listMemories(ctx.chat, ctx.from.id, access.profile, access.grant).catch(ifRevoked(null));
+      if (!rows) return screen(NOT_APPLIED, backKeyboard());
       return screen(T.memoryMessage(rows), memoryKeyboard(rows.length > 0));
     }
     if (action === 'forget') {
