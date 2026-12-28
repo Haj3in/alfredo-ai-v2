@@ -20,15 +20,15 @@ async function reply(ctx, command, args) {
     const grant = await getPrivateChatAccess(ctx.chat, actorId);
     if (!grant) return ctx.reply('اول Private Mode رو روشن کن.');
     const settings = await getPrivateSettings(actorId);
-    if (!args.length || args[0] === 'status') {
+    if (!args.length || (args[0] === 'status' && args.length === 1)) {
       const fallbacks = settings.fallback_ai_models || [];
-      return ctx.reply(`مدل خصوصی اصلی: <code>${esc(settings.preferred_ai_model || 'پیش‌فرض')}</code>\\nمدل‌های جایگزین: ${fallbacks.length ? fallbacks.map((item) => `<code>${esc(item)}</code>`).join('، ') : 'ندارد'}\\nبرای تغییر: <code>/privatemodel set MODEL [FALLBACK1 FALLBACK2]</code>`, HTML);
+      return ctx.reply(`مدل خصوصی اصلی: <code>${esc(settings.preferred_ai_model || 'پیش‌فرض')}</code>\nمدل‌های جایگزین: ${fallbacks.length ? fallbacks.map((item) => `<code>${esc(item)}</code>`).join('، ') : 'ندارد'}\nبرای تغییر: <code>/privatemodel set MODEL [FALLBACK1 FALLBACK2]</code>`, HTML);
     }
     if (args[0] !== 'set' || args.length < 2 || args.length > 5) {
       return ctx.reply('فرمت: <code>/privatemodel set MODEL [FALLBACK1] [FALLBACK2] [FALLBACK3]</code>', HTML);
     }
     const selected = await setPrivateAiModels(actorId, { preferredModel: args[1], fallbackModels: args.slice(2) }, grant);
-    return ctx.reply(`✅ مدل خصوصی: <code>${esc(selected.preferredModel)}</code>\\nجایگزین‌ها: ${selected.fallbackModels.map((item) => `<code>${esc(item)}</code>`).join('، ')}`, HTML);
+    return ctx.reply(`✅ مدل خصوصی: <code>${esc(selected.preferredModel)}</code>\nجایگزین‌ها: ${selected.fallbackModels.map((item) => `<code>${esc(item)}</code>`).join('، ')}`, HTML);
   }
   if (command === 'privatemode') {
     const [action = 'status', ...rest] = args;
