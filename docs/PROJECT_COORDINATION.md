@@ -1108,3 +1108,14 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED
 - **Next:** بازبینی مجدد. خارج از تضمین این تغییر: پیام در حال ارسال به Telegram یا Provider، و متن job که ممکن است هم‌زمان با revoke صف شود (اجرا نمی‌شود و با claim پاک می‌شود).
 - **Local sync:** `git pull` روی همین شاخه.
+
+
+## 2026-12-28 — ChatGPT — Private Mode فاز ۲ (شخصیت و سیاست پاسخ‌گویی)
+
+- **Status:** IMPLEMENTED ON FEATURE BRANCH; awaiting CI and review
+- **Scope:** مسیر شخصیت خصوصی از شخصیت عمومی جدا شد؛ سیاست صداقت، شایعه/گمانه‌زنی مشروط، حریم خصوصی، محتوای بزرگسالانه مجاز، ایمنی سایبری/نظامی و prompt-injection به prompt خصوصی اضافه شد.
+- **Files:** `src/private-mode/personality.js`, `src/queue/worker.js`, `tests/private-personality.test.js`.
+- **Compatibility:** پنج پروفایل و prompt عمومی بدون تغییر؛ تنظیمات خصوصی موجود همچنان منبع tone هستند.
+- **Limits:** Research Mode در این فاز موتور وب‌گردی نیست و مدل نباید ادعای جست‌وجوی انجام‌نشده کند. محدودیت‌های Provider قابل دور زدن نیستند.
+- **Validation:** تست‌های جدید اضافه شدند؛ اجرای CI روی PR لازم است. این محیط امکان اجرای محلی تست Node/PostgreSQL پروژه را ندارد.
+- **Deploy:** NOT DEPLOYED — PR همچنان Draft و بدون merge باقی می‌ماند.
