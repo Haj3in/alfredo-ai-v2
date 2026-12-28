@@ -128,6 +128,8 @@ async function handlePrivateText(ctx, text, image = null) {
   if (blocked) return ctx.reply('دسترسی این حساب به Alfredo غیرفعال شده.');
   // Decided before anything is stored. A failed lookup throws rather than falling back to public.
   const grant = await getPrivateChatAccess(ctx.chat, ctx.from.id);
+  // A photo must never degrade into an empty public text request if access is revoked mid-routing.
+  if (image && !grant) return;
   const captured = await extractExplicitPrivateMemory({ chat: ctx.chat, userId: ctx.from.id, text, profile: grant ? 'private' : 'public', grant });
   if (captured) await ctx.reply('🧠 این مورد رو به حافظه خصوصی‌ات اضافه کردم. هر وقت خواستی با /memory ببینش یا با /forget پاکش کن.');
   const duplicate = await pool.query('SELECT 1 FROM users WHERE telegram_id=$1 AND onboarding_complete=true', [ctx.from.id]);
