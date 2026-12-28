@@ -8,6 +8,7 @@ import { extractMemoryCandidate } from '../src/memory/extractor.js';
 
 import { verifyGeminiKey, requestGemini, listGeminiModels, buildGeminiRequestBody, geminiRoute } from '../src/ai/providers/gemini.js';
 import { resolveGeminiModelCandidates } from '../src/ai/models.js';
+import { requestsWebResearch } from '../src/private-mode/research.js';
 
 const key = Buffer.alloc(32, 7).toString('base64');
 
@@ -231,4 +232,14 @@ test('invalid private model candidates are discarded', () => {
     fallbackModels: ['gemini-4-neon', '../invalid'],
     defaultModel: 'gemini-4-carbon'
   }), ['gemini-4-neon', 'gemini-4-carbon']);
+});
+
+
+test('private research intent can be triggered by an image caption without searching on ordinary image analysis', () => {
+  assert.equal(requestsWebResearch('این عکس رو تحلیل کن', { hasImage: true }), false);
+  assert.equal(requestsWebResearch('این محصول رو از روی عکس شناسایی کن و قیمتش رو پیدا کن', { hasImage: true }), true);
+  assert.equal(requestsWebResearch('این چیه؟', { hasImage: true }), false);
+  assert.equal(requestsWebResearch('برای این تصویر منبع معتبر پیدا کن', { hasImage: true }), true);
+  assert.equal(requestsWebResearch('تحقیق کن و منابع بده'), true);
+  assert.equal(requestsWebResearch('سلام، حالت چطوره؟'), false);
 });
