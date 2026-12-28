@@ -7,6 +7,7 @@ import { conversationScope } from '../src/memory/scopes.js';
 import { extractMemoryCandidate } from '../src/memory/extractor.js';
 
 import { verifyGeminiKey, requestGemini, listGeminiModels, buildGeminiRequestBody, geminiRoute } from '../src/ai/providers/gemini.js';
+import { resolveGeminiModelCandidates } from '../src/ai/models.js';
 
 const key = Buffer.alloc(32, 7).toString('base64');
 
@@ -212,4 +213,22 @@ test('explicit durable personal facts are extracted for long-term private memory
   });
   assert.equal(extractMemoryCandidate('امروز خسته‌ام'), null);
   assert.equal(extractMemoryCandidate('/start'), null);
+});
+
+
+test('private Gemini model candidates preserve preference and fallback order without duplicates', () => {
+  assert.deepEqual(resolveGeminiModelCandidates({
+    preferredModel: 'gemini-4-carbon',
+    fallbackModels: ['gemini-4-neon', 'gemini-3.5-flash-lite', 'gemini-4-neon'],
+    credentialModel: 'gemini-4-hydrogen',
+    defaultModel: 'gemini-3.5-flash-lite'
+  }), ['gemini-4-carbon', 'gemini-4-neon', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen']);
+});
+
+test('invalid private model candidates are discarded', () => {
+  assert.deepEqual(resolveGeminiModelCandidates({
+    preferredModel: 'bad model!',
+    fallbackModels: ['gemini-4-neon', '../invalid'],
+    defaultModel: 'gemini-4-carbon'
+  }), ['gemini-4-neon', 'gemini-4-carbon']);
 });

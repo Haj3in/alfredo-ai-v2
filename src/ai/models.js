@@ -93,3 +93,15 @@ export function modelIsListedForCredential(catalog, credentialId, modelId) {
   if (!perCredential || !Object.hasOwn(perCredential, String(credentialId))) return true;
   return Array.isArray(perCredential[String(credentialId)]) && perCredential[String(credentialId)].includes(modelId);
 }
+
+
+/** Ordered, de-duplicated model candidates for a private request. */
+export function resolveGeminiModelCandidates({ credentialModel = null, preferredModel = null, fallbackModels = [], defaultModel }) {
+  const values = [
+    preferredModel,
+    ...(Array.isArray(fallbackModels) ? fallbackModels : []),
+    credentialModel,
+    defaultModel
+  ];
+  return [...new Set(values.map(normalizeGeminiModelId).filter(Boolean))];
+}
