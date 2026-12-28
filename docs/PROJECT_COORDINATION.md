@@ -1162,3 +1162,11 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Isolation:** worker passes model preferences only for private profile. Public/group routing and platform model settings are unchanged. Existing private restriction against hosted/shared providers remains.
 - **Validation:** CI pending. No production migration, merge, or deploy.
 - **Next:** verify the workflow; then add provider/model catalogue refresh and usage/cost dashboard as separate increments.
+
+
+### Phase 6 follow-up — image-aware private research
+
+- Private photo input continues through Gemini Vision.
+- Added a tested research-intent helper so explicit image lookup requests can enable Google Search grounding while ordinary photo analysis stays vision-only.
+- No reverse-image-search provider was added; identification relies on Gemini Vision plus grounded web search.
+- Changes are isolated to the private request path; public and group behavior remains unchanged.
