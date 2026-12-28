@@ -136,7 +136,7 @@ export async function processAiReply(bot, payload) {
     ? buildPrivatePersonalityPrompt({ ...tone, displayName: 'Alfredo' })
     : buildPersonalityPrompt({ ...tone, displayName: 'Alfredo' });
   const memoryEnabled = chatType === 'private' || groupSettings?.memory_enabled !== false;
-  const messages = await buildConversationMessages({ chat: message.chat, userId, userText: messageText, personality, memoryEnabled, profile });
+  const messages = await buildConversationMessages({ chat: message.chat, userId, userText: messageText, personality, memoryEnabled, profile, grant: payload.grant });
   if (chatType === 'private') messages.splice(1, 0, { role: 'system', content: memoryLearningInstruction() });
   const tokenCaps = await getAiTokenCaps();
   const maxOutputTokens = chatType === 'private' ? tokenCaps.private : (mode === 'auto' ? Math.min(tokenCaps.group, 128) : tokenCaps.group);
