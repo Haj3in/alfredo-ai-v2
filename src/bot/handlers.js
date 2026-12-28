@@ -123,7 +123,7 @@ async function handleBind(ctx) {
   await ctx.reply('✅ گروه متصل شد. تنظیمات ادبیات، حافظه و سهمیه این گروه از بقیه گروه‌ها جداست. برای مدیریت، /groupsettings رو بزن.');
 }
 
-async function handlePrivateText(ctx, text) {
+async function handlePrivateText(ctx, text, image = null) {
   const blocked = await isBlocked(ctx.from.id);
   if (blocked) return ctx.reply('دسترسی این حساب به Alfredo غیرفعال شده.');
   // Decided before anything is stored. A failed lookup throws rather than falling back to public.
@@ -136,6 +136,7 @@ async function handlePrivateText(ctx, text) {
   const enqueue = () => enqueueJob(grant ? PRIVATE_AI_JOB : 'ai_reply', {
     message: { ...ctx.message, chat: ctx.chat }, userId: String(ctx.from.id), chatId: String(ctx.chat.id),
     chatType: 'private', messageText: text, updateId,
+    ...(image && grant ? { image } : {}),
     ...(grant ? { profile: 'private', grant } : {})
   }, new Date(), updateId === undefined ? null : `telegram:${updateId}`);
   // A database error can quote the payload, so a private one is reduced to its code.
@@ -1009,7 +1010,11 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
   });
 
   bot.on('message', async (ctx) => {
+    const photo = Array.isArray(ctx.message.photo) ? ctx.message.photo.at(-1) : null;
     const text = String(ctx.message.text ?? ctx.message.caption ?? '');
+    if (photo && ctx.chat.type === 'private' && ctx.from && !ctx.from.is_bot) {
+      return handlePrivateText(ctx, text, { fileId: photo.file_id, mimeType: 'image/jpeg', fileSize: photo.file_size || null });
+    }
     if (!text.trim()) return;
     if (ctx.message.text && isBareGeminiApiKeyMessage(ctx.message.text)) return handleApiKey(ctx, ctx.message.text, verifyKey);
     if (ctx.message.text?.startsWith('/')) return;
