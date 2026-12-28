@@ -406,7 +406,7 @@ export async function requestGemini({
   const totalTokens = Number(usage.totalTokenCount || inputTokens + outputTokens);
 
   const estimatedInput = Math.max(1, Math.ceil(
-    (messages || []).reduce((total, item) => total + String(item.content || '').length, 0) / 3.5
+    (messages || []).reduce((total, item) => total + (typeof item.content === 'string' ? item.content.length : JSON.stringify(item.content || '').length), 0) / 3.5
   ));
   const estimatedOutput = Math.max(1, Math.ceil(answer.length / 3.5));
 
