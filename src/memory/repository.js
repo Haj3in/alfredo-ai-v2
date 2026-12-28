@@ -10,15 +10,22 @@ const write = (profile, userId, grant, operation) => (profile === 'private'
   ? withPrivateGrant(userId, grant, operation)
   : operation(pool));
 
-export async function getMemoryContext(chat, userId, profile) {
+export async function getMemoryContext(chat, userId, profile, grant) {
+  if (profile === 'private') {
+    return withPrivateGrant(userId, grant, (db) => readMemoryContext(db, chat, userId, profile));
+  }
+  return readMemoryContext(pool, chat, userId, profile);
+}
+
+async function readMemoryContext(db, chat, userId, profile) {
   const scope = conversationScope(chat, userId, profile);
   const isPrivate = scope.type !== 'group';
   const [summary, turns, memories] = await Promise.all([
-    pool.query('SELECT summary FROM conversation_summaries WHERE scope_type=$1 AND scope_id=$2', [scope.type, scope.id]),
-    pool.query(`SELECT c.role,c.content,CASE WHEN c.role='user' AND $1='group' THEN COALESCE(NULLIF(u.first_name,''), 'عضو') ELSE NULL END AS speaker_name
+    db.query('SELECT summary FROM conversation_summaries WHERE scope_type=$1 AND scope_id=$2', [scope.type, scope.id]),
+    db.query(`SELECT c.role,c.content,CASE WHEN c.role='user' AND $1='group' THEN COALESCE(NULLIF(u.first_name,''), 'عضو') ELSE NULL END AS speaker_name
        FROM conversations c LEFT JOIN users u ON u.telegram_id=c.user_id
        WHERE c.scope_type=$1 AND c.scope_id=$2 ORDER BY c.created_at DESC,c.id DESC LIMIT 12`, [scope.type, scope.id]),
-    pool.query(`SELECT category, content FROM memories WHERE scope_type=$1 AND scope_id=$2 ORDER BY CASE category WHEN 'context' THEN 0 WHEN 'group_fact' THEN 0 WHEN 'project' THEN 1 WHEN 'preference' THEN 2 WHEN 'interest' THEN 3 ELSE 4 END, updated_at DESC LIMIT 12`, [scope.type, scope.id])
+    db.query(`SELECT category, content FROM memories WHERE scope_type=$1 AND scope_id=$2 ORDER BY CASE category WHEN 'context' THEN 0 WHEN 'group_fact' THEN 0 WHEN 'project' THEN 1 WHEN 'preference' THEN 2 WHEN 'interest' THEN 3 ELSE 4 END, updated_at DESC LIMIT 12`, [scope.type, scope.id])
   ]);
   const memoryText = memories.rows.map((row) => `- [${row.category}] ${row.content}`).join('\n');
   return {
@@ -96,7 +103,12 @@ async function insertMemory(db, { chat, userId, category, content, profile }) {
   return result.rows[0].id;
 }
 
-export async function listMemories(chat, userId, profile, db = pool) {
+export async function listMemories(chat, userId, profile, grant, db = pool) {
+  if (profile === 'private') return withPrivateGrant(userId, grant, (client) => readMemories(client, chat, userId, profile));
+  return readMemories(db, chat, userId, profile);
+}
+
+async function readMemories(db, chat, userId, profile) {
   const scope = conversationScope(chat, userId, profile);
   const result = await db.query(
     `SELECT id, category, content, created_at FROM memories
@@ -114,7 +126,7 @@ export async function saveLearnedMemories({ chat, userId, userText, updates, pro
 }
 
 async function insertLearned(db, { chat, userId, candidates, profile }) {
-  const existing = new Set((await listMemories(chat, userId, profile, db)).map(row => normalizeEvidence(row.content)));
+  const existing = new Set((await readMemories(chat, userId, profile, db)).map(row => normalizeEvidence(row.content)));
   let saved = 0;
   for (const candidate of candidates) {
     const key = normalizeEvidence(candidate.content);
