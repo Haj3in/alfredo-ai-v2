@@ -8,6 +8,7 @@ import { reserveQuota, finishQuota } from '../quotas/manager.js';
 import { generateCompletion } from '../ai/orchestrator.js';
 import { maybeGetAd, recordAdImpression } from '../ads/service.js';
 import { HTML, esc } from '../bot/html.js';
+import { checkTargetedSpam } from '../bot/targeted-spam.js';
 import { QUOTA_EXCEEDED, AI_UNAVAILABLE } from '../bot/texts.js';
 import { claimJob, completeJob, retryJob, enqueueJob, extendJobLock } from './repository.js';
 import { getUserSettings, getGroupSettings, isBlocked } from '../database/repository.js';
@@ -100,8 +101,9 @@ async function ownerAiUnavailableNotice({ userId, chatType, error }) {
   ].join('\n');
 }
 
-async function processAiReply(bot, payload) {
+export async function processAiReply(bot, payload) {
   const { message, userId, chatId, chatType, messageText } = payload;
+  if ((await checkTargetedSpam({ chatId, userId, targeted: false })).action === 'silent') return;
   const mode = payload.mode === 'auto' && chatType !== 'private' ? 'auto' : 'direct';
   if (await isBlocked(userId)) return;
   const userSettings = await getUserSettings(userId);

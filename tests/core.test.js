@@ -40,7 +40,7 @@ test('group reply invocation only targets Alfredo and mention routes', () => {
 
 test('default Alfredo style is unfiltered and does not use Nazgol character modes', () => {
   assert.equal(normalizeToneProfile('unknown'), 'unfiltered');
-  assert.equal(TONE_PROFILES.unfiltered.profanity, 5);
+  assert.equal(TONE_PROFILES.unfiltered.levels.profanity, 5);
   assert.match(buildPersonalityPrompt(), /Alfredo/);
   assert.equal(Object.keys(TONE_PROFILES).some((keyName) => keyName === 'anime' || keyName === 'flirty'), false);
 });

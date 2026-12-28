@@ -56,13 +56,29 @@ test('PostgreSQL integration', { skip }, async (t) => {
     await migrate();
     const [row] = await q("SELECT status,disabled_reason,encrypted_secret,is_shared FROM api_credentials WHERE provider='openrouter'");
     assert.deepEqual(row, { status: 'disabled', disabled_reason: 'openrouter_retired', encrypted_secret: secret, is_shared: false });
-    assert.equal((await q('SELECT count(*)::int AS n FROM schema_migrations'))[0].n, 4);
+    assert.equal((await q('SELECT count(*)::int AS n FROM schema_migrations'))[0].n, 5);
     assert.equal((await q("SELECT count(*)::int AS n FROM required_channels WHERE chat_id='@legacy_channel'"))[0].n, 1);
     await pool.query("DELETE FROM required_channels WHERE chat_id='@legacy_channel'");
     await pool.query("UPDATE global_settings SET value=jsonb_build_object('enabled',false,'channel_id','@legacy_channel','channel_url','https://t.me/legacy_channel') WHERE key='channel_gate'");
     const off = await q('SELECT name FROM feature_flags WHERE enabled=false ORDER BY name');
     assert.deepEqual(off.map((r) => r.name), ['shared_api_pool_enabled', 'subscription_sales_enabled']);
     assert.equal((await q('SELECT count(*)::int AS n FROM subscription_plans'))[0].n, 0);
+  });
+
+  await t.test('targeted mutes persist, isolate chats and users, and stop queued replies', async () => {
+    const { checkTargetedSpam } = await import('../src/bot/targeted-spam.js');
+    const { processAiReply } = await import('../src/queue/worker.js');
+    const scope = { chatId: '-100111', userId: '222111' };
+    for (const action of ['allow', 'allow', 'warn', 'allow', 'mute']) {
+      assert.equal((await checkTargetedSpam({ ...scope, targeted: true })).action, action);
+    }
+    assert.equal((await checkTargetedSpam({ ...scope, targeted: false })).action, 'silent');
+    assert.equal((await checkTargetedSpam({ ...scope, chatId: '-100112', targeted: false })).action, 'allow');
+    assert.equal((await checkTargetedSpam({ ...scope, userId: '222112', targeted: false })).action, 'allow');
+    // Missing message and bot would fail if processing reached context or delivery.
+    await processAiReply(null, { ...scope, chatType: 'group' });
+    await pool.query('UPDATE targeted_conversation_mutes SET muted_until=now()-interval \'1 second\' WHERE chat_id=$1 AND user_id=$2', [scope.chatId, scope.userId]);
+    assert.equal((await checkTargetedSpam({ ...scope, targeted: false })).action, 'allow');
   });
 
   await t.test('migration 003 adds multi-channel gate and tracks clicks plus attributed members', async () => {
@@ -340,6 +356,38 @@ test('PostgreSQL integration', { skip }, async (t) => {
     await setAiTokenCap('group', 640);
     assert.deepEqual(await getAiTokenCaps(), { private: 1024, group: 640 });
     await assert.rejects(setAiTokenCap('group', 2049), /۳۲ تا ۲۰۴۸/);
+  });
+
+  await t.test('private facts survive the Telegram handler, database, memory command and later prompt without group leakage', async () => {
+    const { buildConversationMessages } = await import('../src/memory/context.js');
+    const { listMemories } = await import('../src/memory/repository.js');
+    const userId = 700090;
+    const privateChat = chatOf(userId);
+    assert.match(await say(userId, 'من تریدرم'), /حافظه خصوصی/);
+    assert.ok((await listMemories(privateChat, userId)).some(row => row.content === 'من تریدرم'));
+    assert.match(await say(userId, '/memory'), /من تریدرم/);
+    const later = await buildConversationMessages({ chat: privateChat, userId, userText: 'شغلم چیه؟', personality: 'Alfredo' });
+    assert.ok(later.some(message => message.role === 'system' && message.content.includes('من تریدرم')));
+    const group = await buildConversationMessages({ chat: { id: -100700090, type: 'supergroup' }, userId, userText: 'سلام', personality: 'Alfredo' });
+    assert.ok(group.every(message => !message.content.includes('من تریدرم')));
+    assert.equal((await listMemories(chatOf(700091), 700091)).some(row => row.content === 'من تریدرم'), false);
+  });
+
+  await t.test('failed automatic memory saves never confirm or expose message contents in diagnostics', async (t) => {
+    const { extractExplicitPrivateMemory } = await import('../src/memory/extractor.js');
+    const errors = t.mock.method(console, 'error', () => {});
+    await pool.query(`CREATE FUNCTION reject_test_memory() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'test failure'; END; $$;
+      CREATE TRIGGER reject_test_memory BEFORE INSERT ON memories
+      FOR EACH ROW EXECUTE FUNCTION reject_test_memory()`);
+    try {
+      const result = await extractExplicitPrivateMemory({ chat: chatOf(700092), userId: 700092, text: 'من تریدرم' });
+      assert.equal(result, null);
+      assert.equal(errors.mock.callCount(), 1);
+      assert.deepEqual(errors.mock.calls[0].arguments, ['[memory] automatic private save failed', 'P0001']);
+    } finally {
+      await pool.query('DROP TRIGGER reject_test_memory ON memories; DROP FUNCTION reject_test_memory()');
+    }
   });
 
   await t.test('menus, owner panel and group admin controls render', async () => {

@@ -46,7 +46,10 @@ export async function extractExplicitPrivateMemory({ chat, userId, text }) {
   try {
     const id = await saveMemory({ chat, userId, ...candidate });
     return { id, ...candidate };
-  } catch {
+  } catch (error) {
+    // Keep diagnostics free of message contents and database error details.
+    const code = /^[A-Z0-9_]{1,32}$/i.test(String(error?.code || '')) ? error.code : 'unknown';
+    console.error('[memory] automatic private save failed', code);
     // Do not tell the user that something was remembered if persistence failed.
     return null;
   }
