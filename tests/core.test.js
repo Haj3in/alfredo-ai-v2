@@ -180,6 +180,14 @@ test('Gemini request body preserves private inline image data alongside caption 
   }]);
 });
 
+test('Gemini request body enables Google Search grounding only when explicitly requested', () => {
+  const messages = [{ role: 'user', content: 'تحقیق کن و منابع بده' }];
+  const ordinary = buildGeminiRequestBody(messages);
+  const research = buildGeminiRequestBody(messages, { enableGoogleSearch: true });
+  assert.equal(ordinary.tools, undefined);
+  assert.deepEqual(research.tools, [{ google_search: {} }]);
+});
+
 test('Gemini request body combines system instructions and preserves conversational roles', () => {
   const body = buildGeminiRequestBody([
     { role: 'system', content: 'Persona' },
