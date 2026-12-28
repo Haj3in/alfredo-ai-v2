@@ -1013,3 +1013,42 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Tests:** Added tests/memory-extractor.test.js and expanded tests/group-invocation.test.js. The relevant extraction and invocation cases were manually exercised in Node and passed. The full npm run check suite has not been run on this head; GitHub reports no workflow run/status for the latest commit.
 - **Operational caveat:** If Alfredo still does not receive a plain-text group message such as “الفردو خوبی؟”, verify BotFather /setprivacy is set to Disable (or make Alfredo a group admin). Telegram requires removing and re-adding the bot after changing Privacy Mode. This is a Telegram delivery setting; application code cannot process an update Telegram never sends.
 - **Status:** PR #15 remains Draft and unmerged. No production deployment or database migration was performed.
+
+## 1405-10-07T05:17:08Z — Codex — Personality migration
+
+- Replaced the existing five profiles with the complete Stage 35 definitions, including descriptions, frequency guidance, instructions and all five independent 0–5 levels.
+- The selected profile and its levels are now included in the existing model prompt path.
+- Files: src/personality/profiles.js, tests/personality-profiles.test.js, tests/core.test.js, docs/PROJECT_COORDINATION.md.
+- Validation: focused profile tests 2/2 passed. Node.js 24.24.0 npm run check: 63 passed, 0 failed, 1 skipped (PostgreSQL integration requires TEST_DATABASE_URL). No deployment or merge performed.
+
+## 1405-10-07T05:17:44Z — Codex — Adaptive response guidance
+
+- Added task-specific guidance for greetings, banter, simple questions, education, research, technical work, complex analysis and emotional conversations.
+- Files: src/personality/profiles.js, tests/personality-profiles.test.js, docs/PROJECT_COORDINATION.md.
+- Validation: focused tests 3/3 passed. Node.js 24.24.0 npm run check: 64 passed, 0 failed, 1 skipped (PostgreSQL integration, TEST_DATABASE_URL unset). No deployment.
+
+
+## 1405-10-07T05:20:41Z — Codex — Targeted conversation moderation
+
+- Added deterministic detection of repeated bot-directed insults, with a warning and 2/5/10-minute chat-and-user scoped mutes persisted in PostgreSQL. Commands remain available. Queued replies check mute state before loading context or reserving quota.
+- Files: migrations/005_targeted_conversation_mutes.sql, src/bot/targeted-spam*.js, src/bot/handlers.js, src/queue/worker.js, tests/targeted-spam.test.js, tests/integration.test.js, this document.
+- Validation: focused policy tests 3/3 passed. Node.js 24.24.0 npm run check: 67 passed, 0 failed, 1 skipped (PostgreSQL integration). Database-backed scope and queued-reply tests are written and await a test database. No deployment.
+
+
+## 1405-10-07T05:24:22Z — Codex — Persistent memory diagnosis
+
+- Reproduced the private Telegram handler → extractor → PostgreSQL → /memory → later prompt path with «من تریدرم» on a disposable PostgreSQL 17 database. The path passed and private facts were absent from group and other-user context.
+- The reported production failure could not be reproduced locally. Its root cause remains unconfirmed. Previously, automatic save errors were silently swallowed. Added content-free error-code diagnostics while preserving the no-false-confirmation behavior.
+- Files: src/memory/extractor.js, tests/integration.test.js, this document. No additional extraction patterns were introduced.
+- Validation: PostgreSQL integration 21/21 passed, including simulated save failure. Node.js 24.24.0 npm run check: 88 passed, 0 failed, 0 skipped.
+
+## Roadmap — Telegram response formatting
+
+- Plan selective headings and bold text, readable paragraphs, code blocks, links and quotations for educational and research replies.
+- Choose Telegram HTML, MarkdownV2 or Message Entities as appropriate. Handle escaping and message-length limits correctly. Implementation is deferred.
+
+## 1405-10-07T05:24:44Z — Codex — Final validation
+
+- Reviewed the combined diff and recorded the Telegram formatting roadmap. No merge or deployment was performed.
+- Validation environment: Node.js 24.24.0 and disposable PostgreSQL 17.12. Full npm run check: 88 passed, 0 failed, 0 skipped before final documentation-only update.
+- Remaining verification: live Telegram behavior and the original production memory report.
