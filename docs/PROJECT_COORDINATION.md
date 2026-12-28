@@ -1129,3 +1129,13 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Existing behavior retained:** حافظه خصوصی و عمومی همچنان scope جدا دارند؛ /remember، /memory، /forget و /clearhistory در محدوده پروفایل فعال عمل می‌کنند؛ لغو دسترسی داده‌ها را حذف نمی‌کند.
 - **Tests:** تست integration برای رد خواندن با grant نامعتبر/تهی و پذیرش grant معتبر اضافه شد. اجرای CI روی آخرین commit لازم است.
 - **Deploy:** NOT DEPLOYED — PR همچنان Draft و بدون merge باقی می‌ماند.
+
+## 2026-12-28 — ChatGPT — Private Mode فاز ۴ (Vision Engine، مرحله اول)
+
+- **Status:** IMPLEMENTED ON FEATURE BRANCH; awaiting CI and review
+- **Scope:** دریافت عکس‌های معمول Telegram در پی‌وی با Private Mode فعال؛ انتخاب نسخه باکیفیت عکس؛ صف‌کردن فقط شناسه فایل و فراداده؛ دانلود تصویر در Worker؛ ارسال متن و تصویر به Gemini با `inlineData`.
+- **Security:** قابلیت فقط در مسیر Private Mode و بعد از grant معتبر قابل استفاده است؛ مسیر گروه و پروفایل عمومی تغییر نکرده؛ حجم فایل به ۱۰ MiB محدود شده؛ محتوای تصویر یا URL دارای Bot Token در لاگ ثبت نمی‌شود؛ تصویر در دیتابیس/صف به‌صورت باینری ذخیره نمی‌شود.
+- **Files:** `src/bot/handlers.js`, `src/queue/worker.js`, `src/ai/providers/gemini.js`, `tests/core.test.js`.
+- **Validation:** تست واحد برای حفظ متن و inline image در بدنه Gemini اضافه شد؛ CI روی آخرین commit باید اجرا و تأیید شود.
+- **Limitations:** فعلاً Telegram photo messages؛ ارسال تصویر به‌صورت document، چندتصویری، OCR تخصصی/ساختاریافته و vision در گروه خارج از این مرحله‌اند. کیفیت و فرمت تصویر به نسخه‌ای که Telegram به‌عنوان photo ارائه می‌کند محدود است.
+- **Deploy:** NOT DEPLOYED — PR همچنان Draft؛ هیچ migration یا تغییر Production انجام نشده.
