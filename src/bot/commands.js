@@ -18,6 +18,7 @@ export const OWNER_COMMANDS = [
   { command: 'privateremove', description: 'حذف کاربر خصوصی' },
   { command: 'privateuser', description: 'روشن/خاموش کاربر خصوصی' },
   { command: 'privateusers', description: 'فهرست کاربران خصوصی' },
+  { command: 'privatemodel', description: 'مدیریت مدل هوش مصنوعی خصوصی' },
   { command: 'tokencap', description: 'سقف توکن خروجی خصوصی و گروه' },
   { command: 'start', description: 'منو' },
   { command: 'unlimited', description: 'معافیت از سهمیه شخصی' },
