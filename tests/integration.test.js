@@ -592,6 +592,11 @@ test('PostgreSQL integration', { skip }, async (t) => {
     await say(TRUSTED, '/remember PUBLICMEMO');
 
     await allow();
+    const privateGrant = await privateMode.getPrivateChatAccess({ type: 'private', id: TRUSTED }, TRUSTED);
+    const { getMemoryContext, listMemories } = await import('../src/memory/repository.js');
+    await assert.rejects(() => getMemoryContext({ type: 'private', id: TRUSTED }, TRUSTED, 'private', null), { code: 'PRIVATE_ACCESS_REVOKED' });
+    await assert.rejects(() => listMemories({ type: 'private', id: TRUSTED }, TRUSTED, 'private', null), { code: 'PRIVATE_ACCESS_REVOKED' });
+    assert.equal((await getMemoryContext({ type: 'private', id: TRUSTED }, TRUSTED, 'private', privateGrant)).privateMemoryOnly, true);
     await say(TRUSTED, '/remember PRIVATEMEMO');
     await queued(TRUSTED, 'من تریدرم');
     assert.deepEqual(await q("SELECT scope_type FROM memories WHERE content='من تریدرم'"), [{ scope_type: 'private_mode' }], 'automatic capture');
