@@ -1139,3 +1139,16 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Validation:** تست واحد برای حفظ متن و inline image در بدنه Gemini اضافه شد؛ CI روی آخرین commit باید اجرا و تأیید شود.
 - **Limitations:** فعلاً Telegram photo messages؛ ارسال تصویر به‌صورت document، چندتصویری، OCR تخصصی/ساختاریافته و vision در گروه خارج از این مرحله‌اند. کیفیت و فرمت تصویر به نسخه‌ای که Telegram به‌عنوان photo ارائه می‌کند محدود است.
 - **Deploy:** NOT DEPLOYED — PR همچنان Draft؛ هیچ migration یا تغییر Production انجام نشده.
+
+
+## 2026-12-28 — ChatGPT — Private Mode فاز ۵ (Research & Rumor Mode، مرحله اول)
+
+- **Status:** IMPLEMENTED ON `feat/private-research-mode`; awaiting CI and live validation.
+- **Base:** شاخه از `main` پس از Merge شدن PR #19 ساخته شد. هیچ تغییری مستقیماً روی `main` اعمال نشده است.
+- **Scope:** اتصال opt-in به Google Search grounding رسمی Gemini برای درخواست‌های پژوهشی صریح در Private Mode؛ متن پاسخ همراه با عنوان/URL منابع و عبارات جست‌وجوی واقعی برگشتی از `groundingMetadata` ارائه می‌شود.
+- **Private-only:** فلگ جست‌وجو فقط از Worker خصوصی به Orchestrator/Gemini منتقل می‌شود. پیام‌های عمومی و گروهی و مکالمه خصوصی عادی جست‌وجو را فعال نمی‌کنند.
+- **Prompt:** تقویت ارزیابی منبع، استقلال شواهد، تفکیک اطلاعات تأییدشده/گزارش تأییدنشده/شایعه/تحلیل و مرزبندی prompt injection برای محتوای وب.
+- **Files:** `src/ai/providers/gemini.js`, `src/ai/orchestrator.js`, `src/queue/worker.js`, `src/private-mode/personality.js`, `tests/core.test.js`, `docs/PRIVATE_MODE_SPEC_FA.md`.
+- **Tests:** تست واحد برای روشن‌نشدن جست‌وجو در حالت عادی و فعال‌شدن `googleSearch` با درخواست صریح اضافه شد. CI هنوز باید اجرا شود؛ تست زنده Gemini/Google Search انجام نشده است.
+- **Limitations:** تشخیص درخواست پژوهشی فعلاً کلیدواژه‌ای است؛ پشتیبانی و هزینه/سهمیه Google Search به مدل و پروژه Gemini بستگی دارد. مرور چندمرحله‌ای صفحات، اعتبارسنجی مستقل ناشر و استناد دقیق درون‌متنی در این مرحله نیست.
+- **Deploy/Merge:** هیچ Merge یا Deploy جدیدی انجام نشده؛ PR فاز ۵ باید جداگانه بررسی شود.
