@@ -1152,3 +1152,13 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Tests:** تست واحد برای روشن‌نشدن جست‌وجو در حالت عادی و فعال‌شدن `googleSearch` با درخواست صریح اضافه شد. CI هنوز باید اجرا شود؛ تست زنده Gemini/Google Search انجام نشده است.
 - **Limitations:** تشخیص درخواست پژوهشی فعلاً کلیدواژه‌ای است؛ پشتیبانی و هزینه/سهمیه Google Search به مدل و پروژه Gemini بستگی دارد. مرور چندمرحله‌ای صفحات، اعتبارسنجی مستقل ناشر و استناد دقیق درون‌متنی در این مرحله نیست.
 - **Deploy/Merge:** هیچ Merge یا Deploy جدیدی انجام نشده؛ PR فاز ۵ باید جداگانه بررسی شود.
+
+
+## 2026-12-28 — ChatGPT — Private Mode فاز ۶ (Model Manager، مرحله اول)
+
+- **Status:** IMPLEMENTED ON `feat/private-model-manager`; CI pending.
+- **Base:** branched from `feat/private-research-mode`; Phase 5 remains in the ancestry.
+- **Scope:** private-only preferred Gemini model and up to three ordered fallback models; owner-only `/privatemodel` command; additive migration 008; orchestrator tries candidates in order; unit tests cover candidate ordering and validation.
+- **Isolation:** worker passes model preferences only for private profile. Public/group routing and platform model settings are unchanged. Existing private restriction against hosted/shared providers remains.
+- **Validation:** CI pending. No production migration, merge, or deploy.
+- **Next:** verify the workflow; then add provider/model catalogue refresh and usage/cost dashboard as separate increments.
