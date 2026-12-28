@@ -24,7 +24,7 @@ async function reply(ctx, command, args) {
       const fallbacks = settings.fallback_ai_models || [];
       return ctx.reply(`مدل خصوصی اصلی: <code>${esc(settings.preferred_ai_model || 'پیش‌فرض')}</code>\\nمدل‌های جایگزین: ${fallbacks.length ? fallbacks.map((item) => `<code>${esc(item)}</code>`).join('، ') : 'ندارد'}\\nبرای تغییر: <code>/privatemodel set MODEL [FALLBACK1 FALLBACK2]</code>`, HTML);
     }
-    if (args[0] !== 'set' || args.length < 3 || args.length > 5) {
+    if (args[0] !== 'set' || args.length < 2 || args.length > 5) {
       return ctx.reply('فرمت: <code>/privatemodel set MODEL FALLBACK1 [FALLBACK2] [FALLBACK3]</code>', HTML);
     }
     const selected = await setPrivateAiModels(actorId, { preferredModel: args[1], fallbackModels: args.slice(2) }, grant);
