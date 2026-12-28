@@ -1,123 +1,262 @@
-# Alfredo AI V2 — foundation
+# Alfredo AI V2
 
-A clean, modular rewrite of the public Alfredo Telegram bot. This folder is intentionally independent from the legacy Cloudflare Worker in the parent repository. The legacy Stage 35 files remain as a feature reference, not as the V2 runtime.
+دستیار هوشمند تلگرام با شخصیت قابل تنظیم، حافظهٔ تفکیک‌شده، مدیریت کلیدهای API، سهمیه‌بندی و پشتیبانی از چند گروه.
 
-## What is implemented in this foundation
+> **وضعیت پروژه: Alpha 1 — در حال توسعه**
+>
+> عمومی بودن مخزن GitHub به معنی آماده‌بودن بات برای استفادهٔ عمومی یا Production نیست. قبل از راه‌اندازی برای کاربران واقعی، محدودیت‌ها و هشدارهای پایین صفحه را بخوانید.
 
-- Node.js + Fastify + grammY application with Telegram webhook validation and update deduplication.
-- PostgreSQL schema for users, groups, roles, settings, scoped memory/history, quotas, provider credentials, usage, jobs, broadcasts and ads.
-- Separate platform owner (environment-only numeric Telegram ID), normal users, group owners and Telegram group administrators.
-- `/start` onboarding with an add-to-group URL and personal setup menu.
-- `/bind` group connection, independent group personality settings and group AI toggle.
-- Alfredo tone profiles based on the Bi-Marefati voice (default: unfiltered), without Nazgol's character presets.
-- Direct group invocation by reply-to-bot, mention or Alfredo name aliases; optional conservative spontaneous participation (7% sampling, maximum 10 attempts/day/group, 180-second cooldown, and a model-level no-reply decision).
-- Memory/history scoped per private user or per group; private user memory is never loaded into group prompts.
-- AES-256-GCM encrypted per-user and per-group API key storage (maximum 5 keys per provider per user/group; maximum 100 system Gemini keys); token usage is measured from provider metadata or conservatively estimated when unavailable.
-- Gemini project pool with cooldown at project scope after 429, and an opt-in shared pool of user keys (off by default). OpenRouter is disabled.
-- Atomic daily and per-minute request quota reservation for user, group, member-in-group and global scopes; bounded pending queue per user/group.
-- Queue-backed AI generation and paced broadcast jobs.
-- Owner commands for Gemini pool, quota policy, forced channel gate, broadcasts and ads.
-- Clearly labelled sponsored messages, with per-user opt-out, per-group controls, impression and click counters, and owner campaign tools.
+- مخزن: https://github.com/Haj3in/alfredo-ai-v2
+- شاخهٔ اصلی: main
+- Runtime: Node.js 22+ (راهنمای Altare با Node.js 24 نوشته شده است)
+- Telegram: grammY
+- HTTP/Webhook: Fastify
+- Database: PostgreSQL
 
-## Important architecture decisions
+## فهرست راهنماها
 
-### Cloudflare KV and D1 are not used in V2
+| موضوع | راهنما |
+|---|---|
+| نصب پیشنهادی روی Altare App Hosting | [راهنمای فارسی Altare](docs/ALTARE_APP_HOSTING_FA.md) |
+| نصب روی VPS لینوکسی با Docker | [راهنمای فارسی VPS](docs/INSTALL_FA.md) |
+| معماری، دیتابیس، حافظه و جداسازی داده | [سند معماری](docs/ARCHITECTURE_FA.md) |
+| Private Mode و سیاست پژوهش/تصویر | [مشخصات Private Mode](docs/PRIVATE_MODE_SPEC_FA.md) |
+| وضعیت واقعی قابلیت‌ها و محدودیت‌ها | [وضعیت پروژه](docs/STATUS_FA.md) |
+| امنیت و مدیریت Secretها | [SECURITY.md](SECURITY.md) |
+| مشارکت در توسعه | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
-KV and D1 are Cloudflare bindings and do not belong on a normal VPS runtime. Their responsibilities move to PostgreSQL tables and indexed queries. This avoids KV write-per-message patterns and D1 schema drift. Memory reads are bounded: up to 6 recent interaction pairs (12 user/assistant message rows) and 12 memory entries per scope. The bounded turn log is compacted into a low-cost extractive rolling summary after it grows beyond the configured threshold. The cache layer can be introduced after measuring actual DB load; correctness and tenant isolation come first.
+## قابلیت‌های پیاده‌سازی‌شده
 
-### Gemini project quotas
+### بات و گروه‌ها
+- راه‌اندازی خصوصی با /start و اتصال گروه با /bind.
+- تنظیم شخصیت، سطح شوخی و رفتار گروه به‌صورت مستقل.
+- پاسخ به منشن، خطاب مستقیم یا Reply به پیام Alfredo.
+- مشارکت خودجوش اختیاری در گروه با احتمال، سقف روزانه و فاصلهٔ زمانی؛ این مسیر از پاسخ مستقیم جداست.
+- تنظیمات و حافظهٔ هر گروه از سایر گروه‌ها جدا هستند.
 
-Gemini Developer API quota is project-scoped, not API-key-scoped. Add keys from separate Google Cloud / AI Studio projects to create independent pool entries. A project ID is required for every Gemini key. Multiple keys belonging to one project are marked by the same `project_ref`; when that project returns HTTP 429, every Alfredo credential recorded for that project is put into a shared cooldown, regardless of whether it is a platform, user or group key. A second key from the same project is not counted as new capacity.
+### هوش مصنوعی و Providerها
+- سه Provider قابل انتخاب در تنظیمات پلتفرم: Google Gemini، OpenRouter و ManageIt.
+- انتخاب Provider و مدل از پنل مالک؛ فهرست مدل و تست پیش از ذخیره برای مسیرهای پشتیبانی‌شده.
+- کلیدهای Gemini می‌توانند در سطح پلتفرم، کاربر یا گروه استفاده شوند.
+- کلیدهای اختصاصی کاربر/گروه از کلیدهای دیگر کاربران جدا هستند.
+- در صورت شکست Provider میزبانی‌شده، مسیر جایگزین Gemini و مخزن اشتراکیِ مجاز می‌تواند استفاده شود.
+- کلیدهای ذخیره‌شده با AES-256-GCM رمزنگاری می‌شوند؛ کلید رمزنگاری باید خارج از دیتابیس و مخزن نگهداری شود.
 
-### Privacy boundaries
+**نکته:** OpenRouter و ManageIt فقط زمانی قابل استفاده‌اند که Secret متناظر در محیط سرور تنظیم شده باشد. این دو Provider جایگزین کلید Gemini اختصاصی کاربر یا گروه نیستند.
 
-- Private conversations use `scope_type=private` and the Telegram user ID as `scope_id`.
-- Group conversations use `scope_type=group` and the group ID as `scope_id`. A group is not AI-enabled until an administrator explicitly binds it with `/bind`.
-- Personal memory is never injected into a group response.
-- In a group, only a group-scoped key is eligible; one member's personal key is never charged for another member's request.
-- API key plaintext is never stored, displayed back, or logged. Configure a strong `CREDENTIALS_ENCRYPTION_KEY` and keep backups of it separately from the database. The shared Gemini pool is managed through the owner panel so each credential can be tied to a project and cooled down correctly. `OPENROUTER_API_KEY` is no longer read.
+### حافظه و حریم داده
+- حافظه و تاریخچهٔ خصوصی هر کاربر از حافظهٔ گروه‌ها جداست.
+- حافظهٔ یک کاربر هرگز نباید به Prompt گروه یا کاربر دیگر وارد شود.
+- امکان ثبت، مشاهده و حذف موارد حافظه از دستورات بات وجود دارد.
+- سهمیه و مصرف AI به تفکیک کاربر، گروه و منبع اعتبارنامه ثبت می‌شود.
 
-## Persian guides
+### Private Mode
+- حالت خصوصی مستقل از پروفایل عادی است و فقط در گفت‌وگوی یک‌به‌یک با بات اجرا می‌شود.
+- فعال‌سازی کلی و مجازکردن کاربران از فرمان‌های مالک انجام می‌شود.
+- مدل اصلی خصوصی و حداکثر سه مدل جایگزین قابل تنظیم‌اند.
+- تحلیل تصویر در Private Mode پشتیبانی می‌شود؛ سقف تصویر در مسیر فعلی ۱۰ مگابایت است.
+- جست‌وجوی مبتنی بر Google Search فقط وقتی فعال می‌شود که متن همراه تصویر صریحاً درخواست تحقیق، منبع، شناسایی یا قیمت کند. صرف فرستادن عکس به‌تنهایی نباید جست‌وجو را فعال کند.
+- محتوای Private Mode فقط به مسیر Gemini می‌رود؛ از Provider میزبانی‌شده یا کلید اشتراکی دیگران استفاده نمی‌کند.
 
-- [راهنمای راه‌اندازی Altare App Hosting](docs/ALTARE_APP_HOSTING_FA.md)
-- [راهنمای نصب روی VPS مستقل با Docker](docs/INSTALL_FA.md)
-- [شرح معماری و حافظه](docs/ARCHITECTURE_FA.md)
-- [وضعیت پیاده‌سازی، تست‌ها و محدودیت‌های Alpha](docs/STATUS_FA.md)
+### کنترل ضداسپم و رفتار
+از پنل مالک، بخش «ضداسپم و رفتار» قابل تنظیم است:
+- روشن/خاموش‌کردن کل سیستم نظارت.
+- فعال/غیرفعال‌کردن تشخیص توهین و تحریک هدفمند.
+- کنترل تشخیص پیام‌های تکراری.
+- کنترل ارسال اخطار.
+- کنترل سکوت خودکار.
 
-## Setup
+**سیستم اصلی نظارت در نصب تازه به‌صورت پیش‌فرض خاموش است.** برای فعال‌کردن آن، مالک باید تنظیم را از پنل تغییر دهد.
 
-For Altare App Hosting (recommended for the free Altare team), follow [docs/ALTARE_APP_HOSTING_FA.md](docs/ALTARE_APP_HOSTING_FA.md). It uses Altare-managed PostgreSQL and the generated HTTPS app URL; it does not use the Docker Compose/Caddy stack below.
+### مدیریت و عملیات
+- سهمیهٔ روزانه و درخواست در دقیقه برای چند Scope.
+- صف پردازش درخواست‌های AI و کارهای پیام همگانی.
+- قفل عضویت کانال برای استفادهٔ خصوصی.
+- پیام همگانی کاربران و گروه‌ها با امکان لغو.
+- تبلیغات برچسب‌دار با کنترل نمایش و آمار پایه.
+- مسیر Health در /health برای بررسی اتصال PostgreSQL.
 
-For a separate Linux VPS, use the Docker Compose path below.
+## شروع سریع
 
-1. Install Node.js 22+ and Docker Compose on the VPS.
-2. Copy `.env.example` to `.env` and set all required values. Generate a 32-byte encryption key, e.g. `openssl rand -base64 32`.
-3. Generate a URL-safe database password with `openssl rand -hex 24`; set it as `POSTGRES_PASSWORD` and use the same value in `DATABASE_URL`.
-4. Start PostgreSQL and the bot:
+دو روش نصب مستند شده‌اند. برای راه‌اندازی روی زیرساخت رایگان/مدیریت‌شدهٔ Altare، راهنمای Altare را دنبال کنید. برای سرور لینوکسی مستقل، روش Docker مناسب است.
 
-   ```bash
-   docker compose up -d --build
-   ```
+### نصب روی VPS با Docker Compose
 
-5. Set `PUBLIC_DOMAIN` and matching `PUBLIC_BASE_URL` in `.env`, point DNS A/AAAA records to the VPS, then start the stack. The included Caddy container obtains TLS automatically and proxies to the bot; the app registers the Telegram webhook when `PUBLIC_BASE_URL` is set.
-6. Add the bot as an administrator in the required channel if you enable the forced membership gate; the owner command verifies that permission before activating the gate. The gate applies to private use; group access is governed by group binding and group settings. Configure group API keys only in the bot's private chat, never by posting a key into the group.
+پیش‌نیازها:
+- VPS لینوکسی با دسترسی SSH.
+- دامنه یا زیردامنه‌ای که به IP سرور اشاره کند.
+- Docker و Docker Compose.
+- توکن Telegram Bot از BotFather.
+- شناسهٔ عددی Telegram مالک.
+- حداقل یک مسیر API قابل استفاده، مثلاً کلید Gemini.
 
-For local development without Docker, set `BOT_MODE=polling` in `.env`, run `npm install`, apply migrations with `npm run migrate`, then `npm start`. Production webhook mode requires a public HTTPS `PUBLIC_BASE_URL`.
+دستورهای پایه:
 
-## Owner-only commands
+    git clone https://github.com/Haj3in/alfredo-ai-v2.git
+    cd alfredo-ai-v2
+    cp .env.example .env
 
-The owner is exclusively `BOT_OWNER_ID` from the process environment. No in-chat command can change that identity.
+فایل .env را ویرایش کنید. حداقل این موارد را جایگزین کنید:
+- BOT_TOKEN: توکن BotFather.
+- BOT_OWNER_ID: شناسهٔ عددی حساب مالک اصلی.
+- POSTGRES_PASSWORD: گذرواژهٔ قوی دیتابیس.
+- DATABASE_URL: همان گذرواژه باید در Connection String درج شود.
+- TELEGRAM_WEBHOOK_SECRET: رشتهٔ تصادفی حداقل ۳۲ کاراکتری.
+- CREDENTIALS_ENCRYPTION_KEY: کلید تصادفی ۳۲ بایتی، به‌صورت Base64 یا ۶۴ کاراکتر Hex.
+- PUBLIC_DOMAIN و PUBLIC_BASE_URL: دامنه و آدرس HTTPS نهایی.
 
-- `/owner` — owner dashboard
-- `/user TELEGRAM_ID`, `/block TELEGRAM_ID`, `/unblock TELEGRAM_ID` — owner user controls
-- `/geminikey add PROJECT_ID API_KEY [MODEL]`
-- `/geminikey list`
-- `/geminikey remove ID`
-- `/quota global platform REQUESTS TOKENS RPM`
-- `/quota user TELEGRAM_ID REQUESTS TOKENS RPM`
-- `/quota group CHAT_ID REQUESTS TOKENS RPM`
-- `/quota member_group CHAT_ID:TELEGRAM_ID REQUESTS TOKENS RPM`
-- `/setchannel @channel https://t.me/channel on|off`
-- `/broadcast Message text`
-- `/broadcastgroups Message text`
-- `/broadcastcancel BROADCAST_ID`
-- `/ad set Ad text | https://example.com | 10`
-- `/ad on`, `/ad off` and `/ad stats` (impressions and tracked clicks)
-- `/privatemode status|on|off`, `/privateadd ID`, `/privateremove ID`, `/privateuser ID on|off`, `/privateusers` — Private Mode access control (off by default; owner private chat only, silent elsewhere). See [the architecture notes](docs/ARCHITECTURE_FA.md).
-- `/quota private_user TELEGRAM_ID REQUESTS TOKENS RPM` and `/quota private_global platform REQUESTS TOKENS RPM` — the private profile's own personal and platform-wide quotas
+برای تولید مقادیر تصادفی روی Linux:
 
-A daily request, daily token or per-minute limit of `0` is treated as unlimited for that dimension; the other scopes and the global protective limit still apply. Defaults include 8 RPM per user, 24 RPM per group, 5 RPM per member-in-group and 120 RPM globally; change them through `/quota` or environment settings. For spontaneous group participation, disable Telegram BotFather privacy mode (`/setprivacy` → Disable) and grant the bot access to group messages; otherwise Telegram will only deliver updates allowed by its privacy settings. The pending AI queue is separately bounded by `AI_MAX_PENDING_PER_SCOPE` per user and per group; job locks are extended while long provider chains are running.
+    openssl rand -hex 24
+    openssl rand -base64 32
 
-## User commands
+سپس DNS را تنظیم و سرویس را اجرا کنید:
 
-- `/start` — onboarding
-- `/settings` — personal tone and key setup
-- `/geminikey KEY` (or just paste the key) — personal Gemini key; the owner's key joins the system pool
-- `/shareapi on|off` — opt a personal key in or out of the shared pool
-- `/mykeys` and `/delapikey ID` — list/remove personal keys
-- `/setgroupapikey CHAT_ID GEMINI_KEY GOOGLE_PROJECT_ID`, `/groupkeys CHAT_ID` and `/delgroupkey CHAT_ID KEY_ID` — group admin's dedicated Gemini key (configured in private chat)
-- `/usage` — quota use
-- `/remember text`, `/memory`, `/forget [MEMORY_ID]` — memory controls
-- `/deleteaccount` — request full deletion of personal data
+    docker compose up -d --build
+    docker compose logs -f bot
 
-## Deployment limitation
+مهاجرت‌های دیتابیس هنگام شروع برنامه به‌صورت خودکار اجرا می‌شوند. Caddy در این روش TLS را برای دامنه فراهم می‌کند؛ بنابراین DNS و پورت‌های 80 و 443 باید درست تنظیم شده باشند.
 
-Run one bot replica on the VPS in this alpha. Queue claiming and quota reservations are database-safe, but broadcast pacing is currently process-coordinated; multi-replica broadcast rate coordination is a release gate.
+**مهم:** مقدار POSTGRES_PASSWORD باید با رمز داخل DATABASE_URL یکسان باشد. قبل از اجرای Production، مقادیر نمونه را با Secret واقعی جایگزین کنید.
 
-## Current alpha limitations / next implementation tasks
+راهنمای کامل، شامل BotFather، تنظیم کانال، افزودن APIها، بکاپ و نگهداری:
+[docs/INSTALL_FA.md](docs/INSTALL_FA.md)
 
-This is the first runnable foundation, not a fully audited public launch. Before exposing the public bot:
+### نصب روی Altare App Hosting
 
-1. Add complete owner user search/block/unblock UI and group-manager UI.
-2. Add model catalogue refresh and provider health probes.
-3. Add optional AI-driven conversation summarization. The current system performs a bounded extractive rolling summary after 30 conversation rows; it does not spend a second model call on summarization. Group-history turns retain the speaker first name so Alfredo can distinguish who said what.
-4. Add per-minute token enforcement and provider-specific RPM/TPM circuit breakers; add multi-replica broadcast rate coordination before horizontal scaling.
-5. Add persisted per-user ad-frequency controls, broadcast reporting and a richer in-bot campaign editor.
-6. Add automated tests against a real PostgreSQL service and Telegram sandbox bot. The initial local unit suite does not yet validate SQL against a live PostgreSQL server.
-7. Complete rate-limit and data deletion policy, privacy notice and a load test before public announcement.
+در Altare از نوع **Apps** و اتصال GitHub استفاده کنید؛ این مسیر به VPS جداگانه یا Docker Compose نیاز ندارد. App را به PostgreSQL مدیریت‌شده متصل کنید و Secretها را در تنظیمات App ثبت کنید.
 
-## Tests
+راهنمای کامل و مرحله‌به‌مرحله:
+[docs/ALTARE_APP_HOSTING_FA.md](docs/ALTARE_APP_HOSTING_FA.md)
 
-`TEST_DATABASE_URL=postgres://…/alfredo_test npm test` also runs the PostgreSQL integration tests; it **drops the public schema** of that database, so use a disposable one. Without it they are skipped.
+## متغیرهای محیطی
 
-`npm test` uses Node's built-in test runner and covers key encryption, invocation detection, tone profiles, tenant scoping, and direct-versus-spontaneous classification without needing external API calls. PostgreSQL integration tests are a release gate, not implied by unit tests.
+فایل مرجع همهٔ متغیرها: [.env.example](.env.example). جدول زیر مهم‌ترین موارد را توضیح می‌دهد.
+
+| متغیر | ضروری؟ | کاربرد |
+|---|---:|---|
+| NODE_ENV | پیشنهادی | در Production مقدار production |
+| BOT_TOKEN | بله | توکن بات تلگرام |
+| BOT_OWNER_ID | بله | شناسهٔ عددی مالک اصلی؛ تنها مرجع دسترسی مالک |
+| DATABASE_URL | بله | اتصال PostgreSQL |
+| POSTGRES_PASSWORD | برای Docker | گذرواژه‌ای که باید با DATABASE_URL هماهنگ باشد |
+| TELEGRAM_WEBHOOK_SECRET | بله | اعتبارسنجی Webhook؛ حداقل ۳۲ کاراکتر |
+| CREDENTIALS_ENCRYPTION_KEY | بله | کلید ۳۲ بایتی رمزنگاری اعتبارنامه‌های ذخیره‌شده |
+| BOT_MODE | بله | webhook یا polling |
+| PUBLIC_BASE_URL | برای Webhook | آدرس عمومی HTTPS برنامه |
+| PUBLIC_DOMAIN | فقط Docker/Caddy | دامنه‌ای که Caddy برای TLS استفاده می‌کند |
+| DATABASE_SSL | بسته به هاست | روی PostgreSQL مدیریت‌شده معمولاً true |
+| DEFAULT_GEMINI_MODEL | اختیاری | مدل پیش‌فرض Gemini |
+| OPENROUTER_API_KEY | برای OpenRouter | کلید Provider |
+| MANAGEIT_API_KEY | برای ManageIt | کلید Provider |
+| REQUIRED_CHANNEL_ID / REQUIRED_CHANNEL_URL | اختیاری | تنظیم قفل عضویت کانال |
+| GEMINI_RELAY_URL / GEMINI_RELAY_TOKEN | اختیاری | مسیر Relay؛ هر دو باید با هم تنظیم شوند |
+| AI_REQUEST_TIMEOUT_MS | اختیاری | زمان مجاز درخواست AI |
+| AI_MAX_OUTPUT_TOKENS | اختیاری | سقف پیش‌فرض توکن خروجی |
+| AI_QUEUE_CONCURRENCY | اختیاری | تعداد کارهای هم‌زمان صف |
+| DEFAULT_*_DAILY_LIMIT | اختیاری | سقف روزانهٔ کاربر/گروه/عضو/کل |
+| DEFAULT_*_RPM | اختیاری | سقف درخواست در دقیقه |
+
+در Altare، برخی مقادیر مثل DATABASE_URL، PORT و آدرس عمومی ممکن است توسط پلتفرم تزریق شوند؛ مطابق راهنمای Altare عمل کنید و مقدار تزریق‌شده را بی‌دلیل دوباره تعریف نکنید.
+
+### اهمیت کلید رمزنگاری
+
+CREDENTIALS_ENCRYPTION_KEY را در Password Manager و Backup امن نگه دارید. **گم‌شدن یا تغییر آن بدون فرایند انتقال کلید، دسترسی به API Keyهای رمزنگاری‌شدهٔ قبلی را از بین می‌برد.** این کلید را در GitHub، تلگرام، Issue یا فایل لاگ قرار ندهید.
+
+## کار با بات
+
+### کاربر عادی
+- /start — شروع و منوی اصلی.
+- /settings — تنظیمات شخصی.
+- /geminikey — اتصال کلید Gemini شخصی.
+- /mykeys — مشاهدهٔ شناسه و وضعیت کلیدهای ذخیره‌شده.
+- /delapikey ID — حذف کلید شخصی.
+- /shareapi on یا /shareapi off — عضویت اختیاری در مخزن اشتراکی، در صورت فعال بودن.
+- /usage — مشاهدهٔ مصرف و سهمیه.
+- /remember متن — درخواست ثبت حافظه.
+- /memory — مشاهدهٔ حافظه.
+- /forget و /forget MEMORY_ID — حذف حافظه.
+- /deleteaccount — درخواست حذف حساب و داده‌های خصوصی پشتیبانی‌شده.
+
+### گروه
+1. بات را به گروه اضافه کنید.
+2. مدیر گروه دستور /bind را اجرا کند.
+3. از /groupsettings برای تنظیم رفتار گروه استفاده کنید.
+4. برای پاسخ مستقیم، بات را منشن کنید، با نامش خطاب کنید یا به پیام خودش Reply بدهید.
+
+برای مشارکت خودجوش، تنظیم Privacy Mode بات در BotFather و دسترسی بات به پیام‌های گروه اهمیت دارد. برای جزئیات به راهنمای VPS و معماری مراجعه کنید.
+
+### مالک پلتفرم
+مالک اصلی فقط از BOT_OWNER_ID در محیط سرور تعیین می‌شود. هیچ فرمان تلگرامی نمی‌تواند مالک اصلی را عوض کند.
+
+- /owner — پنل مالک.
+- /privatemode status یا on یا off — وضعیت و کنترل کلی Private Mode.
+- /privateadd TELEGRAM_ID — افزودن کاربر به فهرست مجاز Private Mode.
+- /privateremove TELEGRAM_ID — حذف دسترسی.
+- /privateuser TELEGRAM_ID on یا off — فعال/غیرفعال‌کردن دسترسی یک کاربر.
+- /privateusers — فهرست کاربران مجاز.
+- /privatemodel status — مشاهدهٔ تنظیم مدل خصوصی.
+- /privatemodel set MODEL FALLBACK1 FALLBACK2 — تعیین مدل اصلی و مدل‌های جایگزین.
+- /quota — مدیریت سیاست سهمیه از پنل/فرمان مالک.
+- /block و /unblock — کنترل دسترسی کاربر.
+- /broadcast و /broadcastgroups — شروع پیام همگانی.
+- /broadcastcancel BROADCAST_ID — لغو پیام همگانی.
+- /ad — مدیریت کمپین تبلیغاتی.
+- /channels، /channeladd، /channelremove و /channelstats — مدیریت و آمار کانال‌های قفل.
+
+جزئیات دقیق ورودی فرمان‌ها و گزینه‌های پنل ممکن است با نسخهٔ اجراشده تفاوت داشته باشد؛ راهنمای وضعیت پروژه را همراه کد همان Commit بررسی کنید.
+
+## توسعه و تست
+
+نیازمندی: Node.js 22 یا بالاتر.
+
+    npm install
+    npm run check
+
+فرمان check ابتدا Syntax فایل‌های JavaScript را بررسی می‌کند و سپس تست‌های Node.js را اجرا می‌کند.
+
+برای تست‌هایی که به PostgreSQL واقعی نیاز دارند، متغیر TEST_DATABASE_URL را به یک دیتابیس کاملاً آزمایشی اختصاص دهید و سپس اجرا کنید:
+
+    TEST_DATABASE_URL=postgres://USER:PASSWORD@HOST:5432/alfredo_test npm test
+
+**هشدار:** تست Integration دیتابیس آزمایشی را پاک‌سازی می‌کند و Public Schema آن را حذف/بازسازی می‌کند. هرگز TEST_DATABASE_URL را به دیتابیس Production یا دیتابیسی که دادهٔ مهم دارد وصل نکنید. CI مخزن از PostgreSQL 17 استفاده می‌کند.
+
+## معماری در یک نگاه
+
+- src/bot — هندلرها، دستورات، کیبوردها و کنترل رفتار.
+- src/ai — Providerها، فهرست مدل‌ها، کلیدها، رمزنگاری و مسیریابی.
+- src/database و migrations — اتصال PostgreSQL، Repository و تغییرات Schema.
+- src/memory — Context، حافظه و جداسازی Scope.
+- src/private-mode — دسترسی و تنظیمات حالت خصوصی.
+- src/queue — صف درخواست‌ها و پردازش کارها.
+- src/quotas — سهمیه و رزرو اتمیک مصرف.
+- src/ads — منطق پیام تبلیغاتی.
+- relay — Worker اختیاری Cloudflare برای عبور درخواست‌های Gemini.
+
+در V2، Cloudflare KV و D1 دیتابیس Runtime نیستند؛ PostgreSQL جایگزین آن‌ها شده است. Relay فقط واسطهٔ اختیاری برای Gemini است و نباید با دیتابیس یا Runtime اصلی اشتباه گرفته شود.
+
+## حریم خصوصی و داده‌ها
+
+این پروژه برای کارکرد حافظه و تنظیمات، داده‌هایی را در PostgreSQL نگه می‌دارد؛ از جمله شناسه‌های تلگرام، تنظیمات، پیام‌ها/تاریخچهٔ لازم برای حافظه، وضعیت سهمیه و متادیتای مصرف Provider. کلیدهای API ذخیره‌شده به‌صورت رمزنگاری‌شده نگهداری می‌شوند.
+
+- دادهٔ Private Mode از پروفایل عمومی جداست.
+- حافظهٔ کاربر خصوصی به گروه وارد نمی‌شود.
+- Private Mode از کلید اشتراکی دیگران استفاده نمی‌کند.
+- محتوا برای تولید پاسخ به Provider انتخاب‌شده ارسال می‌شود؛ در Private Mode مسیر Gemini استفاده می‌شود.
+- مالک سروری که این نرم‌افزار را اجرا می‌کند مسئول اطلاع‌رسانی شفاف به کاربران، کنترل دسترسی دیتابیس، Backup، نگهداری و درخواست‌های حذف داده است.
+
+این مخزن جایگزین سیاست حریم خصوصی حقوقی و اطلاعیهٔ داخل بات نیست. پیش از ارائهٔ سرویس به کاربران عمومی، سیاست نگهداری داده، حذف، رضایت و تماس پشتیبانی را تدوین و منتشر کنید.
+
+## محدودیت‌های Alpha و هشدار Production
+
+این پروژه هنوز انتشار پایدار یا ممیزی امنیتی کامل نیست.
+
+1. یک Replica از بات اجرا کنید؛ هماهنگی نرخ Broadcast میان چند Replica هنوز برای مقیاس افقی آماده نشده است.
+2. تست CI و PostgreSQL به معنی تست زنده با Bot Token واقعی، کلیدهای Provider، محدودیت‌های واقعی API یا بار Production نیست.
+3. قبل از عرضهٔ عمومی، تست Telegram Sandbox، تست خطای Provider، بار هم‌زمان، بازیابی Backup و حذف داده را انجام دهید.
+4. سیاست حریم خصوصی، شرایط استفاده، سیاست نگهداری داده و فرایند پاسخ به رخداد باید توسط بهره‌بردار تدوین شود.
+5. این مخزن در حال حاضر فایل LICENSE ندارد؛ عمومی‌بودن GitHub به‌تنهایی مجوز استفاده، توزیع یا فروش مجدد کد ایجاد نمی‌کند.
+
+## مشارکت
+
+برای گزارش باگ، پیشنهاد قابلیت یا ارسال Pull Request به [CONTRIBUTING.md](CONTRIBUTING.md) مراجعه کنید. مسائل امنیتی را در Issue عمومی منتشر نکنید؛ روش گزارش امن در [SECURITY.md](SECURITY.md) آمده است.
