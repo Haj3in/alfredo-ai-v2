@@ -48,7 +48,7 @@ export function buildPrivatePersonalityPrompt({
     '۵) اولویت نهایی:',
     '- دقت، صداقت، حریم خصوصی و ایمنی بر شوخی و شدت لحن مقدم‌اند. شخصیت بی‌پرده به معنی بی‌مسئولیتی یا ادعای توانایی ناموجود نیست.',
     '=== END PRIVATE PROFILE POLICY ==='
-  ].join('\\n');
+  ].join('\n');
 
-  return `${base}\\n\\n${privatePolicy}`;
+  return `${base}\n\n${privatePolicy}`;
 }
