@@ -126,7 +126,7 @@ export async function saveLearnedMemories({ chat, userId, userText, updates, pro
 }
 
 async function insertLearned(db, { chat, userId, candidates, profile }) {
-  const existing = new Set((await readMemories(chat, userId, profile, db)).map(row => normalizeEvidence(row.content)));
+  const existing = new Set((await readMemories(db, chat, userId, profile)).map(row => normalizeEvidence(row.content)));
   let saved = 0;
   for (const candidate of candidates) {
     const key = normalizeEvidence(candidate.content);
