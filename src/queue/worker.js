@@ -220,7 +220,7 @@ export async function processAiReply(bot, payload) {
     // Private content goes only to Gemini, and never through another user's shared key.
     result = await generateCompletion({
       userId, chatId, chatType, messages, maxOutputTokens, geminiMaxOutputTokens,
-      ...(isPrivateProfile ? { allowShared: false, allowHosted: false, beforeAttempt: stillAllowed, enableGoogleSearch: requestsWebResearch(messageText) } : {})
+      ...(isPrivateProfile ? { allowShared: false, allowHosted: false, beforeAttempt: stillAllowed, preferredModel: userSettings.preferred_ai_model || null, fallbackModels: userSettings.fallback_ai_models || [], enableGoogleSearch: requestsWebResearch(messageText) } : {})
     });
   } catch (error) {
     await finishQuota(reservation, { commit: false }).catch(() => {});
