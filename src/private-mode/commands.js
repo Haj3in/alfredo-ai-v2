@@ -27,8 +27,14 @@ async function reply(ctx, command, args) {
       if (args.length > 2 || (args[1] && args[1] !== 'refresh')) {
         return ctx.reply('فرمت: <code>/privatemodel list [refresh]</code>', HTML);
       }
-      const catalog = await getProviderModelCatalog('gemini', { refresh: args[1] === 'refresh' });
-      const models = (catalog.models || []).filter((model) => model.selectable !== false);
+      let catalog;
+      try {
+        catalog = await getProviderModelCatalog('gemini', { refresh: args[1] === 'refresh' });
+      } catch {
+        return ctx.reply('دریافت فهرست مدل‌ها با خطا روبه‌رو شد؛ وضعیت کلیدهای سیستمی و اتصال سرور را بررسی کن.');
+      }
+      if (!(await getPrivateChatAccess(ctx.chat, actorId))) return ctx.reply('دسترسی Private Mode دیگر فعال نیست.');
+      const models = (catalog.models || []).filter((model) => model.selectable === true);
       if (!models.length) {
         return ctx.reply('فهرست مدل‌های Gemini در دسترس نیست. وجود کلید سیستمی فعال را بررسی کن و دوباره <code>/privatemodel list refresh</code> را بزن.', HTML);
       }
@@ -42,7 +48,13 @@ async function reply(ctx, command, args) {
     if (args[0] === 'test') {
       if (args.length !== 2) return ctx.reply('فرمت: <code>/privatemodel test MODEL</code>', HTML);
       if (!(await getPrivateChatAccess(ctx.chat, actorId))) return ctx.reply('دسترسی Private Mode دیگر فعال نیست.');
-      const result = await testSystemGeminiModel({ actorId, model: args[1] });
+      let result;
+      try {
+        result = await testSystemGeminiModel({ actorId, model: args[1] });
+      } catch {
+        return ctx.reply('اجرای تست مدل با خطای داخلی روبه‌رو شد؛ گزارش سرور را بررسی کن.');
+      }
+      if (!(await getPrivateChatAccess(ctx.chat, actorId))) return ctx.reply('دسترسی Private Mode دیگر فعال نیست.');
       return ctx.reply(result.success
         ? `✅ تست واقعی مدل موفق بود: <code>${esc(result.model)}</code>`
         : `❌ تست مدل ناموفق بود. ${esc(result.note || 'خطای نامشخص')}`, HTML);
