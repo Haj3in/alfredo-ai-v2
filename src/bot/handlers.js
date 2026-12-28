@@ -13,7 +13,7 @@ import { setKeySharing, setSharedDailyLimit, sharedPoolOverview } from '../ai/sh
 import { FLAGS, isFeatureEnabled, setFeatureFlag } from '../features/flags.js';
 import { setQuotaExemption, listQuotaExemptions } from '../quotas/exemptions.js';
 import { getUsage } from '../quotas/manager.js';
-import { enqueueJob } from '../queue/repository.js';
+import { enqueueJob, PRIVATE_AI_JOB } from '../queue/repository.js';
 import { userPassesChannelGate, addRequiredChannel, removeRequiredChannel, listRequiredChannels, getChannelStats, recordChannelMemberUpdate, setRequiredChannelEnabled } from './channel-gate.js';
 import { getTelegramChannelButtonUrl } from './channel-links.js';
 import { startKeyboard, toneKeyboard, ownerKeyboard, ownerAiProvidersKeyboard, ownerAiModelsKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard, ownerTokenCapKeyboard, ownerTokenCapScopeKeyboard, groupToneIntensityKeyboard } from './keyboards.js';
@@ -21,6 +21,7 @@ import { esc, HTML } from './html.js';
 import * as T from './texts.js';
 import { getPrivateChatAccess } from '../private-mode/service.js';
 import { registerPrivateModeCommands } from '../private-mode/commands.js';
+import { getPrivateSettings, setPrivateTone } from '../private-mode/settings.js';
 import { ownerDashboard, startBroadcast, setChannelGate, setAdCampaign, setQuotaPolicy, addSystemGeminiKey, listSystemGeminiKeys, deleteSystemGeminiKey } from '../admin/owner-service.js';
 import { getPlatformAiSelection, setPlatformAiModel } from '../ai/model-settings.js';
 import { testSystemGeminiModel } from '../ai/model-catalog.js';
@@ -43,6 +44,11 @@ async function notifyQueueFull(ctx, key) {
 /** Which memory the data commands act on: whichever this chat is being routed to now. */
 async function activeProfile(ctx) {
   return (await getPrivateChatAccess(ctx.chat, ctx.from.id)) ? 'private' : 'public';
+}
+
+/** The settings the personal menu shows and edits: those of the active profile. */
+async function personalSettings(ctx) {
+  return (await activeProfile(ctx)) === 'private' ? getPrivateSettings(ctx.from.id) : getUserSettings(ctx.from.id);
 }
 
 async function getBotUsername(ctx) {
@@ -117,7 +123,7 @@ async function handlePrivateText(ctx, text) {
   const duplicate = await pool.query('SELECT 1 FROM users WHERE telegram_id=$1 AND onboarding_complete=true', [ctx.from.id]);
   if (!duplicate.rowCount) await pool.query('UPDATE users SET onboarding_complete=true WHERE telegram_id=$1', [ctx.from.id]);
   const updateId = ctx.update?.update_id;
-  const enqueue = () => enqueueJob('ai_reply', {
+  const enqueue = () => enqueueJob(grant ? PRIVATE_AI_JOB : 'ai_reply', {
     message: { ...ctx.message, chat: ctx.chat }, userId: String(ctx.from.id), chatId: String(ctx.chat.id),
     chatType: 'private', messageText: text, updateId,
     ...(grant ? { profile: 'private', grant } : {})
@@ -263,9 +269,10 @@ async function usageScreen(ctx) {
   const isPrivate = privateChat(ctx);
   const userSettings = await getUserSettings(ctx.from.id);
   const groupSettings = isPrivate ? null : await getGroupSettings(ctx.chat.id);
+  const profile = await activeProfile(ctx);
   const usage = await getUsage({
-    userId: ctx.from.id, chatId: ctx.chat.id, chatType: isPrivate ? 'private' : 'group',
-    userOverride: userSettings.daily_limit_override,
+    userId: ctx.from.id, chatId: ctx.chat.id, chatType: isPrivate ? 'private' : 'group', profile,
+    userOverride: profile === 'private' ? null : userSettings.daily_limit_override,
     groupOverride: groupSettings?.daily_limit_override,
     memberGroupOverride: groupSettings?.member_daily_limit_override
   });
@@ -579,7 +586,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
   bot.command('settings', async (ctx) => {
     if (!privateChat(ctx)) return ctx.reply('تنظیمات شخصی رو توی پی‌وی باز کن. برای گروه /groupsettings رو بزن.');
     await ensureUser(ctx.from);
-    const settings = await getUserSettings(ctx.from.id);
+    const settings = await personalSettings(ctx);
     await ctx.reply('<b>🎭 چطوری باهات حرف بزنم؟</b>', { ...HTML, reply_markup: toneKeyboard('user', settings.tone_profile) });
   });
   bot.command('groupsettings', async (ctx) => {
@@ -756,12 +763,13 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       return screen(T.startText({ name: ctx.from.first_name }), startKeyboard(await getBotUsername(ctx)));
     }
     if (action === 'tone_menu') {
-      const settings = await getUserSettings(ctx.from.id);
+      const settings = await personalSettings(ctx);
       return screen('<b>🎭 چطوری باهات حرف بزنم؟</b>', toneKeyboard('user', settings.tone_profile));
     }
     if (action === 'tone') {
       const selected = normalizeToneProfile(value);
-      await pool.query('UPDATE user_settings SET tone_profile=$2,updated_at=now() WHERE user_id=$1', [ctx.from.id, selected]);
+      if ((await activeProfile(ctx)) === 'private') await setPrivateTone(ctx.from.id, selected);
+      else await pool.query('UPDATE user_settings SET tone_profile=$2,updated_at=now() WHERE user_id=$1', [ctx.from.id, selected]);
       return screen(`✅ لحنم شد <b>${esc(TONE_PROFILES[selected].label)}</b>.`, backKeyboard());
     }
     if (action === 'apikey_help') return showKeys(ctx, { edit: true });

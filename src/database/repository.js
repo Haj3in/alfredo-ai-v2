@@ -86,8 +86,9 @@ export async function deleteUserData(userId) {
     await client.query('UPDATE ai_usage SET key_owner_id=NULL WHERE key_owner_id=$1', [id]);
     await client.query('DELETE FROM user_quota_exemptions WHERE user_id=$1', [id]);
     await client.query('DELETE FROM private_mode_users WHERE user_id=$1', [id]);
+    await client.query('DELETE FROM private_mode_settings WHERE user_id=$1', [id]);
     await client.query("DELETE FROM ad_delivery_counters WHERE scope_type='private' AND scope_id=$1", [id]);
-    await client.query("DELETE FROM jobs WHERE job_type='ai_reply' AND payload->>'userId'=$1", [id]);
+    await client.query("DELETE FROM jobs WHERE job_type IN ('ai_reply','ai_reply_private') AND payload->>'userId'=$1", [id]);
     await client.query('DELETE FROM broadcast_recipients WHERE chat_id=$1', [id]);
     await client.query('DELETE FROM group_members WHERE user_id=$1', [id]);
     await client.query('DELETE FROM broadcasts WHERE owner_id=$1', [id]);

@@ -39,16 +39,16 @@
 مشخصات کامل: [PRIVATE_MODE_SPEC_FA.md](PRIVATE_MODE_SPEC_FA.md). پیش‌فرض خاموش است.
 
 - دسترسی فقط در `src/private-mode/service.js` تصمیم‌گیری می‌شود: مالک (`BOT_OWNER_ID`) یا کاربر فعال allowlist، کلید سراسری روشن، و فقط پی‌وی.
-- هر فعال‌سازی یک شماره grant تازه می‌سازد. job خصوصی با `profile=private` و همان grant صف می‌شود. Worker پیش از خواندن context، رزرو سهمیه، هر تلاش Provider و هر تکه ارسال دوباره بررسی می‌کند. در صورت عدم تطابق، job بی‌صدا کنار گذاشته می‌شود و به مسیر عمومی برنمی‌گردد. فعال‌سازی مجدد، job قدیمی را زنده نمی‌کند.
+- هر فعال‌سازی یک شماره grant تازه می‌سازد. job خصوصی با نوع `ai_reply_private`، `profile=private` و همان grant صف می‌شود. Worker پیش از خواندن context، رزرو سهمیه، هر تلاش Provider و هر تکه ارسال دوباره بررسی می‌کند. در صورت عدم تطابق، job بی‌صدا کنار گذاشته می‌شود و به مسیر عمومی برنمی‌گردد. فعال‌سازی مجدد، job قدیمی را زنده نمی‌کند.
 - Scope حافظه و تاریخچه: `private_mode` (در کنار `private` که همان پی‌وی پروفایل عمومی است). `/memory`، `/remember`، `/forget` و `/clearhistory` روی پروفایلی عمل می‌کنند که پی‌وی همان لحظه به آن مسیریابی می‌شود. `/deleteaccount` هر دو را حذف می‌کند.
-- سهمیه شخصی: scope مستقل `private_user` (تنظیم با `/quota private_user ID REQUESTS TOKENS RPM`). سقف سراسری پلتفرم مشترک است.
-- تنظیمات: پروفایل خصوصی تنظیمات `user_settings` را نمی‌خواند و فعلاً مقدار ثابت دارد.
-- مخزن اشتراکی و تبلیغات در پروفایل خصوصی استفاده نمی‌شوند.
+- سهمیه کاملاً جدا: `private_user` برای هر کاربر و `private_global` برای سقف کل پروفایل خصوصی (`/quota private_user ID ...` و `/quota private_global platform ...`). سقف کل مصرف پلتفرم در بدترین حالت جمع دو سقف است. `/usage` پروفایل فعال را نشان می‌دهد.
+- تنظیمات: در `private_mode_settings`؛ `/settings` در حالت فعال همین را تغییر می‌دهد و `user_settings` خوانده نمی‌شود.
+- پیام خصوصی فقط به Gemini می‌رود (کلید شخصی یا سیستمی)؛ OpenRouter، ManageIt، مخزن اشتراکی و تبلیغات در این پروفایل استفاده نمی‌شوند.
 - لاگ و `jobs.last_error` برای job خصوصی فقط کد خطا را ثبت می‌کنند.
 
 فرمان‌های مالک (فقط پی‌وی): `/privatemode status|on|off`، `/privateadd ID`، `/privateremove ID`، `/privateuser ID on|off`، `/privateusers`.
 
-**هشدار Rollback:** کد قدیمی نشانه `profile` را نمی‌شناسد و job خصوصی منتظر را عمومی اجرا می‌کند. پیش از برگشت به نسخه قبل، بات را متوقف و این را اجرا کنید: `DELETE FROM jobs WHERE job_type='ai_reply' AND payload->>'profile'='private';`. برگشت کامل schema (مخرب): `migrations/rollback/007_private_mode.down.sql`.
+**Rollback:** کد قبل از Private Mode نوع `ai_reply_private` را نمی‌شناسد، پس job منتظر را اجرا نمی‌کند و بعد از چند تلاش `failed` می‌شود. متن آن تا پاک‌سازی ۳۰روزه در جدول `jobs` می‌ماند؛ برای حذف فوری: `DELETE FROM jobs WHERE job_type='ai_reply_private';`. برگشت کامل schema (مخرب): `migrations/rollback/007_private_mode.down.sql`.
 
 ## چرا KV و D1 استفاده نمی‌شوند؟
 

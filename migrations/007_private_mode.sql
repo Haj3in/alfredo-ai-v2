@@ -25,6 +25,15 @@ CREATE TABLE private_mode_users (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- The private profile's own settings; public user_settings are never read for it.
+-- Kept when access is revoked. No foreign key, like the allowlist.
+CREATE TABLE private_mode_settings (
+  user_id bigint PRIMARY KEY,
+  tone_profile text NOT NULL DEFAULT 'unfiltered',
+  tone_intensity smallint NOT NULL DEFAULT 5 CHECK (tone_intensity BETWEEN 0 AND 5),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- 'private' keeps meaning "public profile, private chat". Private Mode gets its own scopes.
 ALTER TABLE conversations DROP CONSTRAINT conversations_scope_type_check;
 ALTER TABLE conversations ADD CONSTRAINT conversations_scope_type_check
@@ -34,4 +43,4 @@ ALTER TABLE memories ADD CONSTRAINT memories_scope_type_check
   CHECK (scope_type IN ('private','group','private_mode'));
 ALTER TABLE quota_policies DROP CONSTRAINT quota_policies_scope_type_check;
 ALTER TABLE quota_policies ADD CONSTRAINT quota_policies_scope_type_check
-  CHECK (scope_type IN ('global','user','group','member_group','private_user'));
+  CHECK (scope_type IN ('global','user','group','member_group','private_user','private_global'));

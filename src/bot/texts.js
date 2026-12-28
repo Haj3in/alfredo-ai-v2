@@ -50,7 +50,7 @@ export const keysScreen = (rows) => (rows.length
 
 /** Only what a normal person needs: how many messages are used and allowed. */
 export function usageText({ account, subscription, rows }) {
-  const labels = { user: 'پیام‌های تو', member_group: 'سهم تو در این گروه', group: 'کل گروه' };
+  const labels = { user: 'پیام‌های تو', private_user: 'پیام‌های تو', member_group: 'سهم تو در این گروه', group: 'کل گروه' };
   const body = rows.filter((row) => labels[row.scope]).map((row) => {
     const limit = row.exempt ? 'نامحدود شخصی' : row.limit || 'نامحدود';
     return `${labels[row.scope]}: <b>${row.used + row.reserved}</b> از <b>${limit}</b>`;

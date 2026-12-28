@@ -23,7 +23,7 @@ async function logUsage({ requestId, userId, chatId, provider = 'gemini', model,
  * first. If the selected hosted provider fails, the platform Gemini pool and
  * the explicitly shared Gemini pool remain available as fallbacks.
  */
-export async function generateCompletion({ userId, chatId, chatType, messages, preferredModel = null, maxOutputTokens = env.aiMaxOutputTokens, geminiMaxOutputTokens = null, allowShared = true, beforeAttempt = null }, { send = requestGemini } = {}) {
+export async function generateCompletion({ userId, chatId, chatType, messages, preferredModel = null, maxOutputTokens = env.aiMaxOutputTokens, geminiMaxOutputTokens = null, allowShared = true, allowHosted = true, beforeAttempt = null }, { send = requestGemini } = {}) {
   const requestId = randomUUID();
   const errors = [];
   const isPrivate = chatType === 'private';
@@ -134,7 +134,7 @@ export async function generateCompletion({ userId, chatId, chatType, messages, p
     if (answer) return answer;
   }
 
-  if (defaultProvider !== 'gemini') {
+  if (allowHosted && defaultProvider !== 'gemini') {
     const hostedAnswer = await attemptPlatformProvider(defaultProvider);
     if (hostedAnswer) return hostedAnswer;
   }
@@ -155,8 +155,8 @@ export async function generateCompletion({ userId, chatId, chatType, messages, p
 
   const failure = new Error('تمام مسیرهای هوش مصنوعی ناموفق بودند.');
   failure.code = 'AI_PROVIDERS_EXHAUSTED';
-  failure.provider = defaultProvider;
-  failure.model = providerModels[defaultProvider];
+  failure.provider = allowHosted ? defaultProvider : 'gemini';
+  failure.model = providerModels[failure.provider];
   failure.details = errors.length ? errors.slice(0, 12) : ['no usable provider key'];
   if (skippedSystemCredentials) failure.details.unshift(`${skippedSystemCredentials} system Gemini credential(s) skipped: selected model is not listed for these keys`);
   throw failure;

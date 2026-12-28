@@ -446,7 +446,7 @@ test('PostgreSQL integration', { skip }, async (t) => {
 
   const privateFixture = async () => {
     await reset();
-    await pool.query('TRUNCATE jobs, conversations, conversation_summaries, memories, private_mode_users, targeted_conversation_mutes');
+    await pool.query('TRUNCATE jobs, conversations, conversation_summaries, memories, private_mode_users, private_mode_settings, targeted_conversation_mutes');
     await pool.query('UPDATE private_mode_state SET enabled=false');
     for (const id of [Number(OWNER), TRUSTED, PUBLIC]) await user(id);
     await addKey('system', 'platform', 'system', 'system-project');
@@ -602,12 +602,15 @@ test('PostgreSQL integration', { skip }, async (t) => {
     const { buildPersonalityPrompt } = await import('../src/personality/profiles.js');
     const system = (profile, intensity) => JSON.stringify(buildPersonalityPrompt({ profile, intensity, displayName: 'Alfredo' })).slice(1, -1);
     assert.ok(inPrivate.prompts[0].includes(system('unfiltered', 5)), 'public tone settings are not applied');
+    await press(TRUSTED, 'user:tone:casual');
+    assert.equal((await q('SELECT tone_profile FROM user_settings WHERE user_id=$1', [TRUSTED]))[0].tone_profile, 'polite');
+    assert.ok((await work(t, await queued(TRUSTED, 'tone'))).prompts[0].includes(system('casual', 5)));
     const second = await work(t, await queued(TRUSTED, 'again'));
     assert.match(second.prompts[0], /PRIVATESECRET/, 'private history is kept in its own scope');
 
     const buckets = await q('SELECT scope_type,requests_used FROM quota_buckets WHERE scope_id=$1 ORDER BY scope_type', [String(TRUSTED)]);
-    assert.deepEqual(buckets, [{ scope_type: 'private_user', requests_used: 2 }, { scope_type: 'user', requests_used: 1 }]);
-    await pool.query("UPDATE quota_policies SET daily_requests=2 WHERE scope_type='private_user' AND scope_id=$1", [String(TRUSTED)]);
+    assert.deepEqual(buckets, [{ scope_type: 'private_user', requests_used: 3 }, { scope_type: 'user', requests_used: 1 }]);
+    await pool.query("UPDATE quota_policies SET daily_requests=3 WHERE scope_type='private_user' AND scope_id=$1", [String(TRUSTED)]);
     const limited = await work(t, await queued(TRUSTED, 'third'));
     assert.equal(limited.prompts.length, 0);
 
@@ -632,6 +635,55 @@ test('PostgreSQL integration', { skip }, async (t) => {
     assert.equal(await count("memories WHERE scope_id='800001'"), 0);
     assert.equal(await count("quota_buckets WHERE scope_id='800001'"), 0);
     assert.equal(await count('private_mode_users'), 0);
+  });
+
+  await t.test('private and public platform ceilings are independent and /usage follows the active profile', async (t) => {
+    await privateFixture();
+    await policy('global', 'platform', 1);
+    await work(t, await queued(PUBLIC, 'one'));
+    await allow();
+    assert.deepEqual((await work(t, await queued(TRUSTED, 'two'))).sent, ['ANSWER'], 'a full public ceiling does not block private');
+    const used = await q("SELECT scope_type,requests_used FROM quota_buckets WHERE scope_id='platform' ORDER BY scope_type");
+    assert.deepEqual(used, [{ scope_type: 'global', requests_used: 1 }, { scope_type: 'private_global', requests_used: 1 }]);
+    await say(Number(OWNER), '/quota private_global platform 1');
+    assert.equal((await work(t, await queued(TRUSTED, 'three'))).prompts.length, 0);
+    await policy('private_user', String(TRUSTED), 7);
+    await policy('user', String(TRUSTED), 9);
+    assert.match(await say(TRUSTED, '/usage'), /<b>1<\/b> از <b>7<\/b>/);
+    await privateMode.setPrivateMode({ actorId, enabled: false });
+    assert.match(await say(TRUSTED, '/usage'), /<b>0<\/b> از <b>9<\/b>/);
+  });
+
+  await t.test('private messages never reach a hosted provider', async (t) => {
+    await privateFixture();
+    await allow();
+    await pool.query("UPDATE global_settings SET value=value || '{\"default_provider\":\"openrouter\"}'::jsonb WHERE key='ai'");
+    t.after(() => pool.query("UPDATE global_settings SET value=value || '{\"default_provider\":\"gemini\"}'::jsonb WHERE key='ai'"));
+    const failed = await work(t, await queued(TRUSTED, 'soal'), { status: 500 });
+    assert.equal(failed.prompts.length, 1);
+    assert.deepEqual(await q('SELECT DISTINCT provider FROM ai_usage'), [{ provider: 'gemini' }]);
+  });
+
+  await t.test('private jobs have their own type and run through the real queue', async (t) => {
+    const { startQueueWorker } = await import('../src/queue/worker.js');
+    await privateFixture();
+    await allow();
+    await say(TRUSTED, 'soal');
+    const [job] = await q('SELECT job_type,user_scope_key FROM jobs');
+    assert.deepEqual(job, { job_type: 'ai_reply_private', user_scope_key: `user:${TRUSTED}` });
+    t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'QUEUED' }] } }] }), { status: 200 }));
+    calls.length = 0;
+    const stop = startQueueWorker(workerBot);
+    let row;
+    try {
+      for (let i = 0; i < 100 && row?.status !== 'done'; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        [row] = await q('SELECT status,payload FROM jobs');
+      }
+    } finally { stop(); }
+    assert.deepEqual(row, { status: 'done', payload: {} });
+    assert.ok(calls.some((call) => call.text === 'QUEUED'));
+    assert.equal(await count("conversations WHERE scope_type='private_mode'"), 2);
   });
 
   await t.test('a failed private request never logs or stores message content', async (t) => {

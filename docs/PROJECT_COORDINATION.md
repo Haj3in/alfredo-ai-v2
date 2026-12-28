@@ -1084,3 +1084,15 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED — هیچ migration روی production اجرا نشده.
 - **Next:** بازبینی PR؛ Backup پیش از merge (شاخه main خودکار deploy می‌شود و migration 007 را اجرا می‌کند). `/usage` هنوز سهمیه `private_user` را نشان نمی‌دهد. هشدار rollback در `ARCHITECTURE_FA.md`.
 - **Local sync:** `git fetch origin && git switch feat/private-mode-foundation && git pull`
+
+
+## 2026-12-28T08:59:43+02:00 — Claude — رفع محدودیت‌های Private Mode فاز ۱
+
+- **Status:** APPLIED ON BRANCH; awaiting review/merge
+- **Commit/Branch:** `feat/private-mode-foundation`، PR #19
+- **Files:** `migrations/007_private_mode.sql` و rollback آن، `src/private-mode/settings.js`، `src/{ai,bot,queue,quotas,database,admin}`، `tests/integration.test.js`، مستندات
+- **Change:** جایگزین تصمیم‌ها و محدودیت‌های ورودی قبلی: سقف سراسری جدا (`private_global`)؛ پیام خصوصی فقط Gemini؛ تنظیم لحن مستقل؛ `/usage` پروفایل فعال؛ نوع job مستقل `ai_reply_private` برای جلوگیری از اجرای عمومی پس از rollback. Migration 007 ویرایش شد چون هنوز merge یا روی production اجرا نشده بود.
+- **Tests:** `npm run check` محلی، Node 22 و PostgreSQL 16: 109/109 PASS، 0 skipped. تماس زنده Telegram/Gemini تست نشده.
+- **Deploy:** NOT DEPLOYED
+- **Next:** بازبینی PR، Backup، سپس merge؛ تست زنده با دو حساب. اگر محیط آزمایشی migration قبلی 007 را اجرا کرده، باید از نو ساخته شود.
+- **Local sync:** `git pull` روی همین شاخه.

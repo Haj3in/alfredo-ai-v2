@@ -12,13 +12,12 @@ import { HTML, esc } from '../bot/html.js';
 import { formatAiResponse } from '../bot/format-ai-response.js';
 import { checkTargetedSpam } from '../bot/targeted-spam.js';
 import { QUOTA_EXCEEDED, AI_UNAVAILABLE } from '../bot/texts.js';
-import { claimJob, completeJob, retryJob, enqueueJob, extendJobLock } from './repository.js';
+import { claimJob, completeJob, retryJob, enqueueJob, extendJobLock, PRIVATE_AI_JOB } from './repository.js';
 import { getUserSettings, getGroupSettings, isBlocked } from '../database/repository.js';
 import { getAiTokenCaps } from '../ai/token-caps.js';
 import { getPrivateChatAccess } from '../private-mode/service.js';
+import { getPrivateSettings } from '../private-mode/settings.js';
 
-// The private profile takes none of the user's public settings.
-const PRIVATE_PROFILE_SETTINGS = Object.freeze({ tone_profile: 'unfiltered', tone_intensity: 5 });
 // Errors raised around private content may quote it, so only a short code is ever logged or stored.
 const errorCode = (error) => (/^[A-Z0-9_]{1,40}$/i.test(String(error?.code || error?.error_code || ''))
   ? String(error.code || error.error_code) : 'unknown');
@@ -124,7 +123,7 @@ export async function processAiReply(bot, payload) {
   if ((await checkTargetedSpam({ chatId, userId, targeted: false })).action === 'silent') return;
   const mode = payload.mode === 'auto' && chatType !== 'private' ? 'auto' : 'direct';
   if (await isBlocked(userId)) return;
-  const userSettings = isPrivateProfile ? PRIVATE_PROFILE_SETTINGS : await getUserSettings(userId);
+  const userSettings = isPrivateProfile ? await getPrivateSettings(userId) : await getUserSettings(userId);
   const groupSettings = chatType === 'private' ? null : await getGroupSettings(chatId);
   if (chatType !== 'private' && mode === 'direct' && groupSettings?.mention_enabled === false) return;
   if (mode === 'auto' && !(await reserveAutoGroupAttempt(chatId))) return;
@@ -162,10 +161,10 @@ export async function processAiReply(bot, payload) {
 
   let result;
   try {
-    // Other users' shared keys never carry private content.
+    // Private content goes only to Gemini, and never through another user's shared key.
     result = await generateCompletion({
       userId, chatId, chatType, messages, maxOutputTokens, geminiMaxOutputTokens,
-      ...(isPrivateProfile ? { allowShared: false, beforeAttempt: stillAllowed } : {})
+      ...(isPrivateProfile ? { allowShared: false, allowHosted: false, beforeAttempt: stillAllowed } : {})
     });
   } catch (error) {
     await finishQuota(reservation, { commit: false }).catch(() => {});
@@ -347,11 +346,12 @@ async function processOne(bot) {
   if (isBroadcast) broadcastBusy = true;
   try {
     if (job.job_type === 'ai_reply') await processAiReply(bot, job.payload);
+    else if (job.job_type === PRIVATE_AI_JOB) await processAiReply(bot, { ...job.payload, profile: 'private' });
     else if (isBroadcast) await processBroadcastBatch(bot, job.payload);
     else throw new Error(`Unknown job type: ${job.job_type}`);
     await completeJob(job.id);
   } catch (error) {
-    const privateJob = job.payload?.profile === 'private';
+    const privateJob = job.job_type === PRIVATE_AI_JOB;
     const safeError = privateJob ? new Error(errorCode(error)) : error;
     console.error(`[queue] job ${job.id} (${job.job_type}) failed`, privateJob ? safeError.message : error);
     await retryJob(job.id, safeError, Math.min(60, 2 ** Math.min(job.attempts, 5)));
