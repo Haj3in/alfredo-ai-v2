@@ -148,3 +148,16 @@ Private Mode باید دارای scope مستقل باشد؛ تاریخچه و �
 - Ordinary requests such as «این عکس رو تحلیل کن» and «این چیه؟» remain vision-only; the image itself does not silently trigger a web search.
 - Examples that trigger image-based research: «این محصول رو از روی عکس شناسایی کن و قیمتش رو پیدا کن» and «برای این تصویر منبع معتبر پیدا کن».
 - Image research still uses Gemini Google Search grounding, so source coverage, model support, and Google quota/region availability apply. It is not a reverse-image-search engine and cannot guarantee identification from a low-quality or ambiguous image.
+
+
+## Phase 6 — Private Gemini catalogue and live model test
+
+- Owner-only commands are available only in the Owner's private chat:
+  - `/privatemodel list` — list up to 20 selectable text-generation models from the cached system Gemini catalogue.
+  - `/privatemodel list refresh` — refresh the catalogue from active system Gemini credentials.
+  - `/privatemodel test MODEL` — make a real, minimal `generateContent` request with an eligible system credential; report a safe status without exposing the key.
+  - `/privatemodel set MODEL [FALLBACK1] [FALLBACK2] [FALLBACK3]` — save only IDs currently listed as selectable.
+- Model catalogue is shared platform metadata, not private conversation data or key material. The actual test uses one eligible system credential and never prints or returns its secret.
+- A model appearing in `models.list` does not guarantee generation access; the live test checks actual generation separately.
+- If the catalogue is empty or refresh fails, the command reports that state rather than silently accepting an unknown model.
+- No production migration or deployment is part of this increment.
