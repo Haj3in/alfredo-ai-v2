@@ -3,9 +3,9 @@ import { conversationScope } from './scopes.js';
 import { groundedMemoryUpdates, normalizeEvidence } from './learned-facts.js';
 export { conversationScope } from './scopes.js';
 
-export async function getMemoryContext(chat, userId) {
-  const scope = conversationScope(chat, userId);
-  const isPrivate = scope.type === 'private';
+export async function getMemoryContext(chat, userId, profile) {
+  const scope = conversationScope(chat, userId, profile);
+  const isPrivate = scope.type !== 'group';
   const [summary, turns, memories] = await Promise.all([
     pool.query('SELECT summary FROM conversation_summaries WHERE scope_type=$1 AND scope_id=$2', [scope.type, scope.id]),
     pool.query(`SELECT c.role,c.content,CASE WHEN c.role='user' AND $1='group' THEN COALESCE(NULLIF(u.first_name,''), 'عضو') ELSE NULL END AS speaker_name
@@ -23,8 +23,8 @@ export async function getMemoryContext(chat, userId) {
   };
 }
 
-export async function saveConversationTurn(chat, userId, userText, answer) {
-  const scope = conversationScope(chat, userId);
+export async function saveConversationTurn(chat, userId, userText, answer, profile) {
+  const scope = conversationScope(chat, userId, profile);
   await pool.query(
     `INSERT INTO conversations(scope_type, scope_id, user_id, role, content)
      VALUES ($1,$2,$3,'user',$4),($1,$2,$3,'assistant',$5)`,
@@ -58,11 +58,11 @@ export async function saveConversationTurn(chat, userId, userText, answer) {
   }
 }
 
-export async function saveMemory({ chat, userId, category = 'context', content }) {
+export async function saveMemory({ chat, userId, category = 'context', content, profile }) {
   const text = String(content || '').trim().slice(0, 500);
   if (!text) throw new Error('Memory text is empty');
   const isPrivate = chat.type === 'private';
-  const scope = isPrivate ? { type: 'private', id: String(userId) } : { type: 'group', id: String(chat.id) };
+  const scope = conversationScope(chat, userId, profile);
   const allowed = isPrivate
     ? ['preference', 'interest', 'project', 'context', 'nickname']
     : ['group_fact', 'context', 'nickname'];
@@ -81,8 +81,8 @@ export async function saveMemory({ chat, userId, category = 'context', content }
   return result.rows[0].id;
 }
 
-export async function listMemories(chat, userId) {
-  const scope = conversationScope(chat, userId);
+export async function listMemories(chat, userId, profile) {
+  const scope = conversationScope(chat, userId, profile);
   const result = await pool.query(
     `SELECT id, category, content, created_at FROM memories
      WHERE scope_type=$1 AND scope_id=$2 ORDER BY CASE category WHEN 'context' THEN 0 WHEN 'group_fact' THEN 0 WHEN 'project' THEN 1 WHEN 'preference' THEN 2 WHEN 'interest' THEN 3 ELSE 4 END, updated_at DESC LIMIT 30`,
@@ -91,24 +91,24 @@ export async function listMemories(chat, userId) {
   return result.rows;
 }
 
-export async function saveLearnedMemories({ chat, userId, userText, updates }) {
+export async function saveLearnedMemories({ chat, userId, userText, updates, profile }) {
   if (chat?.type !== 'private') return 0;
   const candidates = groundedMemoryUpdates(updates, userText);
   if (!candidates.length) return 0;
-  const existing = new Set((await listMemories(chat, userId)).map(row => normalizeEvidence(row.content)));
+  const existing = new Set((await listMemories(chat, userId, profile)).map(row => normalizeEvidence(row.content)));
   let saved = 0;
   for (const candidate of candidates) {
     const key = normalizeEvidence(candidate.content);
     if (existing.has(key)) continue;
-    await saveMemory({ chat, userId, ...candidate });
+    await saveMemory({ chat, userId, profile, ...candidate });
     existing.add(key);
     saved += 1;
   }
   return saved;
 }
 
-export async function forgetMemory(chat, userId, id = null) {
-  const scope = conversationScope(chat, userId);
+export async function forgetMemory(chat, userId, id = null, profile) {
+  const scope = conversationScope(chat, userId, profile);
   if (id) {
     const result = await pool.query('DELETE FROM memories WHERE id=$1 AND scope_type=$2 AND scope_id=$3', [id, scope.type, scope.id]);
     return result.rowCount;
@@ -117,8 +117,8 @@ export async function forgetMemory(chat, userId, id = null) {
   return result.rowCount;
 }
 
-export async function clearConversationHistory(chat, userId) {
-  const scope = conversationScope(chat, userId);
+export async function clearConversationHistory(chat, userId, profile) {
+  const scope = conversationScope(chat, userId, profile);
   await withTransaction(async (client) => {
     await client.query('DELETE FROM conversations WHERE scope_type=$1 AND scope_id=$2', [scope.type, scope.id]);
     await client.query('DELETE FROM conversation_summaries WHERE scope_type=$1 AND scope_id=$2', [scope.type, scope.id]);

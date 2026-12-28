@@ -34,6 +34,22 @@
 - ثبت خودکار فقط برای نشانه‌های صریح در پی‌وی فعال است؛ حافظه گروهی از دستور `/remember` و با اجازه مدیر گروه ثبت می‌شود.
 - داده حساس مثل رمز، API Key، CVV، کد ملی و نشانی دقیق رد می‌شود. کاربر `/clearhistory` را برای پاک‌کردن تاریخچه و `/deleteaccount` را برای حذف داده‌های خصوصی دارد.
 
+## Private Mode (فاز ۱: کنترل دسترسی)
+
+مشخصات کامل: [PRIVATE_MODE_SPEC_FA.md](PRIVATE_MODE_SPEC_FA.md). پیش‌فرض خاموش است.
+
+- دسترسی فقط در `src/private-mode/service.js` تصمیم‌گیری می‌شود: مالک (`BOT_OWNER_ID`) یا کاربر فعال allowlist، کلید سراسری روشن، و فقط پی‌وی.
+- هر فعال‌سازی یک شماره grant تازه می‌سازد. job خصوصی با `profile=private` و همان grant صف می‌شود. Worker پیش از خواندن context، رزرو سهمیه، هر تلاش Provider و هر تکه ارسال دوباره بررسی می‌کند. در صورت عدم تطابق، job بی‌صدا کنار گذاشته می‌شود و به مسیر عمومی برنمی‌گردد. فعال‌سازی مجدد، job قدیمی را زنده نمی‌کند.
+- Scope حافظه و تاریخچه: `private_mode` (در کنار `private` که همان پی‌وی پروفایل عمومی است). `/memory`، `/remember`، `/forget` و `/clearhistory` روی پروفایلی عمل می‌کنند که پی‌وی همان لحظه به آن مسیریابی می‌شود. `/deleteaccount` هر دو را حذف می‌کند.
+- سهمیه شخصی: scope مستقل `private_user` (تنظیم با `/quota private_user ID REQUESTS TOKENS RPM`). سقف سراسری پلتفرم مشترک است.
+- تنظیمات: پروفایل خصوصی تنظیمات `user_settings` را نمی‌خواند و فعلاً مقدار ثابت دارد.
+- مخزن اشتراکی و تبلیغات در پروفایل خصوصی استفاده نمی‌شوند.
+- لاگ و `jobs.last_error` برای job خصوصی فقط کد خطا را ثبت می‌کنند.
+
+فرمان‌های مالک (فقط پی‌وی): `/privatemode status|on|off`، `/privateadd ID`، `/privateremove ID`، `/privateuser ID on|off`، `/privateusers`.
+
+**هشدار Rollback:** کد قدیمی نشانه `profile` را نمی‌شناسد و job خصوصی منتظر را عمومی اجرا می‌کند. پیش از برگشت به نسخه قبل، بات را متوقف و این را اجرا کنید: `DELETE FROM jobs WHERE job_type='ai_reply' AND payload->>'profile'='private';`. برگشت کامل schema (مخرب): `migrations/rollback/007_private_mode.down.sql`.
+
 ## چرا KV و D1 استفاده نمی‌شوند؟
 
 KV و D1 به Cloudflare وابسته‌اند. چون Runtime جدید روی VPS است، منطق ذخیره‌سازی روی PostgreSQL بازنویسی شده است. این کار مصرف KV را صفر می‌کند و Queryها، تاریخچه، حافظه، صف، کلیدها و سهمیه‌ها را در یک دیتابیس تراکنشی نگه می‌دارد. PostgreSQL جایگزین قابلیت‌های مورد استفاده KV و D1 است؛ این مهاجرت به معنی انتقال خودکار داده‌های زنده قدیمی از Cloudflare نیست.

@@ -19,6 +19,8 @@ import { getTelegramChannelButtonUrl } from './channel-links.js';
 import { startKeyboard, toneKeyboard, ownerKeyboard, ownerAiProvidersKeyboard, ownerAiModelsKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard, ownerTokenCapKeyboard, ownerTokenCapScopeKeyboard, groupToneIntensityKeyboard } from './keyboards.js';
 import { esc, HTML } from './html.js';
 import * as T from './texts.js';
+import { getPrivateChatAccess } from '../private-mode/service.js';
+import { registerPrivateModeCommands } from '../private-mode/commands.js';
 import { ownerDashboard, startBroadcast, setChannelGate, setAdCampaign, setQuotaPolicy, addSystemGeminiKey, listSystemGeminiKeys, deleteSystemGeminiKey } from '../admin/owner-service.js';
 import { getPlatformAiSelection, setPlatformAiModel } from '../ai/model-settings.js';
 import { testSystemGeminiModel } from '../ai/model-catalog.js';
@@ -36,6 +38,11 @@ async function notifyQueueFull(ctx, key) {
     for (const [entry, at] of queueNoticeAt) if (now - at > 5 * 60000) queueNoticeAt.delete(entry);
   }
   await ctx.reply('<b>⏳ صف پره.</b>\n\nصبر کن جواب‌های قبلی برسن.', HTML).catch(() => {});
+}
+
+/** Which memory the data commands act on: whichever this chat is being routed to now. */
+async function activeProfile(ctx) {
+  return (await getPrivateChatAccess(ctx.chat, ctx.from.id)) ? 'private' : 'public';
 }
 
 async function getBotUsername(ctx) {
@@ -103,15 +110,23 @@ async function handleBind(ctx) {
 async function handlePrivateText(ctx, text) {
   const blocked = await isBlocked(ctx.from.id);
   if (blocked) return ctx.reply('دسترسی این حساب به Alfredo غیرفعال شده.');
-  const captured = await extractExplicitPrivateMemory({ chat: ctx.chat, userId: ctx.from.id, text });
+  // Decided before anything is stored. A failed lookup throws rather than falling back to public.
+  const grant = await getPrivateChatAccess(ctx.chat, ctx.from.id);
+  const captured = await extractExplicitPrivateMemory({ chat: ctx.chat, userId: ctx.from.id, text, profile: grant ? 'private' : 'public' });
   if (captured) await ctx.reply('🧠 این مورد رو به حافظه خصوصی‌ات اضافه کردم. هر وقت خواستی با /memory ببینش یا با /forget پاکش کن.');
   const duplicate = await pool.query('SELECT 1 FROM users WHERE telegram_id=$1 AND onboarding_complete=true', [ctx.from.id]);
   if (!duplicate.rowCount) await pool.query('UPDATE users SET onboarding_complete=true WHERE telegram_id=$1', [ctx.from.id]);
   const updateId = ctx.update?.update_id;
-  const jobId = await enqueueJob('ai_reply', {
+  const enqueue = () => enqueueJob('ai_reply', {
     message: { ...ctx.message, chat: ctx.chat }, userId: String(ctx.from.id), chatId: String(ctx.chat.id),
-    chatType: 'private', messageText: text, updateId
+    chatType: 'private', messageText: text, updateId,
+    ...(grant ? { profile: 'private', grant } : {})
   }, new Date(), updateId === undefined ? null : `telegram:${updateId}`);
+  // A database error can quote the payload, so a private one is reduced to its code.
+  const jobId = await enqueue().catch((error) => {
+    if (!grant) throw error;
+    throw new Error(`private message could not be queued (${/^[A-Z0-9]{1,10}$/.test(error?.code || '') ? error.code : 'unknown'})`);
+  });
   if (!jobId) return notifyQueueFull(ctx, `private:${ctx.from.id}`);
   await ctx.replyWithChatAction('typing').catch(() => {});
 }
@@ -558,6 +573,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     await next();
   });
   bot.command('start', async (ctx) => sendStart(ctx, await getBotUsername(ctx)));
+  registerPrivateModeCommands(bot);
   bot.command('help', async (ctx) => ctx.reply(T.HELP, HTML));
   bot.command('bind', handleBind);
   bot.command('settings', async (ctx) => {
@@ -577,7 +593,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
   bot.command('usage', async (ctx) => ctx.reply(await usageScreen(ctx), HTML));
   bot.command('memory', async (ctx) => {
     if (!privateChat(ctx) && (await getGroupSettings(ctx.chat.id)).memory_enabled === false) return ctx.reply('حافظه این گروه خاموشه.');
-    return ctx.reply(T.memoryMessage(await listMemories(ctx.chat, ctx.from.id)), HTML);
+    return ctx.reply(T.memoryMessage(await listMemories(ctx.chat, ctx.from.id, await activeProfile(ctx))), HTML);
   });
   bot.command('clearhistory', async (ctx) => {
     if (!privateChat(ctx)) {
@@ -585,8 +601,8 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       const member = await ctx.api.getChatMember(ctx.chat.id, ctx.from.id).catch(() => null);
       if (!member || !['creator', 'administrator'].includes(member.status)) return ctx.reply('پاک‌کردن تاریخچه مشترک گروه فقط با اجازه ادمین ممکنه.');
     }
-    const scope = await clearConversationHistory(ctx.chat, ctx.from.id);
-    return ctx.reply(scope.type === 'private' ? 'تاریخچه و خلاصه مکالمه خصوصی‌ات پاک شد.' : 'تاریخچه و خلاصه مکالمه این گروه پاک شد.');
+    const scope = await clearConversationHistory(ctx.chat, ctx.from.id, await activeProfile(ctx));
+    return ctx.reply(scope.type !== 'group' ? 'تاریخچه و خلاصه مکالمه خصوصی‌ات پاک شد.' : 'تاریخچه و خلاصه مکالمه این گروه پاک شد.');
   });
   bot.command('remember', async (ctx) => {
     if (!privateChat(ctx)) {
@@ -597,7 +613,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     }
     const content = ctx.match?.trim();
     if (!content) return ctx.reply('فرمت: /remember متنی که می‌خوای در حافظه همین گفتگو ثبت کنم');
-    try { await saveMemory({ chat: ctx.chat, userId: ctx.from.id, content }); await ctx.reply('🧠 ذخیره شد. این حافظه فقط در محدوده همین حساب یا گروه قابل بازیابیه.'); }
+    try { await saveMemory({ chat: ctx.chat, userId: ctx.from.id, content, profile: await activeProfile(ctx) }); await ctx.reply('🧠 ذخیره شد. این حافظه فقط در محدوده همین حساب یا گروه قابل بازیابیه.'); }
     catch (error) { await ctx.reply(error.message); }
   });
   bot.command('forget', async (ctx) => {
@@ -609,7 +625,7 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     const raw = String(ctx.match || '').trim();
     if (raw && !/^\d+$/.test(raw)) return ctx.reply('فرمت: /forget MEMORY_ID؛ بدون شناسه، حافظه همین محدوده کامل پاک می‌شه.');
     const id = raw ? Number(raw) : null;
-    const count = await forgetMemory(ctx.chat, ctx.from.id, id);
+    const count = await forgetMemory(ctx.chat, ctx.from.id, id, await activeProfile(ctx));
     await ctx.reply(id ? (count ? 'اون مورد حذف شد.' : 'چنین موردی در حافظه این محدوده نبود.') : `${count} مورد از حافظه همین محدوده پاک شد.`);
   });
   bot.command(['geminikey', 'setapi', 'setapikey'], async (ctx) => {
@@ -751,11 +767,11 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     if (action === 'apikey_help') return showKeys(ctx, { edit: true });
     if (action === 'usage') return screen(await usageScreen(ctx), backKeyboard());
     if (action === 'memory') {
-      const rows = await listMemories(ctx.chat, ctx.from.id);
+      const rows = await listMemories(ctx.chat, ctx.from.id, await activeProfile(ctx));
       return screen(T.memoryMessage(rows), memoryKeyboard(rows.length > 0));
     }
     if (action === 'forget') {
-      await forgetMemory(ctx.chat, ctx.from.id, null);
+      await forgetMemory(ctx.chat, ctx.from.id, null, await activeProfile(ctx));
       return screen('✅ حافظه پاک شد.', backKeyboard());
     }
     if (action === 'help') return screen(T.HELP, backKeyboard());

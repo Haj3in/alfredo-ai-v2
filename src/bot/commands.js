@@ -13,6 +13,11 @@ export const GROUP_COMMANDS = [
 
 export const OWNER_COMMANDS = [
   { command: 'owner', description: 'پنل مالک' },
+  { command: 'privatemode', description: 'Private Mode: status/on/off' },
+  { command: 'privateadd', description: 'مجاز کردن کاربر خصوصی' },
+  { command: 'privateremove', description: 'حذف کاربر خصوصی' },
+  { command: 'privateuser', description: 'روشن/خاموش کاربر خصوصی' },
+  { command: 'privateusers', description: 'فهرست کاربران خصوصی' },
   { command: 'tokencap', description: 'سقف توکن خروجی خصوصی و گروه' },
   { command: 'start', description: 'منو' },
   { command: 'unlimited', description: 'معافیت از سهمیه شخصی' },

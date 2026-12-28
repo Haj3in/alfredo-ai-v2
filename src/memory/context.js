@@ -1,8 +1,8 @@
 import { getMemoryContext } from './repository.js';
 
-export async function buildConversationMessages({ chat, userId, userText, personality, memoryEnabled = true }) {
+export async function buildConversationMessages({ chat, userId, userText, personality, memoryEnabled = true, profile }) {
   const memory = memoryEnabled
-    ? await getMemoryContext(chat, userId)
+    ? await getMemoryContext(chat, userId, profile)
     : { scope: { type: chat.type === 'private' ? 'private' : 'group' }, summary: '', turns: [], memories: '', privateMemoryOnly: chat.type === 'private' };
   const messages = [{ role: 'system', content: personality }];
   if (memory.summary) messages.push({ role: 'system', content: `خلاصه زمینه قبلی همین گفتگو (تاریخچه کوتاه‌مدت، نه حافظه بلندمدت):\n${memory.summary}` });

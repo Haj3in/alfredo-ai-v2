@@ -1071,3 +1071,16 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - Converted model Markdown headings, emphasis, lists, links and code into escaped Telegram HTML. Long replies split with balanced tags. The model is guided to use occasional context-appropriate emoji.
 - Files: src/bot/format-ai-response.js, src/queue/worker.js, src/personality/profiles.js, tests/format-ai-response.test.js, this document.
 - Validation: Node.js 24 and PostgreSQL 17, npm run check: 93 passed, 0 failed, 0 skipped. Telegram live rendering remains unverified. No deployment performed.
+
+
+## 2026-12-28T08:53:47+02:00 — Claude — Private Mode فاز ۱ (کنترل دسترسی و جداسازی)
+
+- **Status:** APPLIED ON BRANCH; awaiting review/merge
+- **Commit/Branch:** `feat/private-mode-foundation`
+- **Files:** `migrations/007_private_mode.sql`، `migrations/rollback/007_private_mode.down.sql`، `src/private-mode/`، `src/bot/{handlers,commands}.js`، `src/queue/worker.js`، `src/ai/orchestrator.js`، `src/memory/*`، `src/quotas/manager.js`، `src/admin/owner-service.js`، `src/database/repository.js`، `tests/`، `README.md`، `docs/ARCHITECTURE_FA.md`
+- **Change:** کلید سراسری و allowlist؛ فرمان‌های مالک؛ مسیریابی پی‌وی؛ بررسی مجدد در Worker؛ scope، سهمیه و تنظیمات مستقل.
+- **تصمیم‌های اجرایی:** سقف سراسری سهمیه مشترک مانده؛ مخزن اشتراکی و تبلیغات در پروفایل خصوصی خاموش‌اند؛ قفل کانال و block و ضداسپم مثل قبل اعمال می‌شوند؛ فرمان‌های حافظه روی پروفایل فعال همان لحظه کار می‌کنند.
+- **Tests:** `npm run check` محلی، Node 22 و PostgreSQL 16 یک‌بارمصرف: 106/106 PASS، 0 skipped (پیش از تغییر 97/97). CI (Node 24/PostgreSQL 17) روی PR بررسی شود. تماس زنده Telegram/Gemini تست نشده.
+- **Deploy:** NOT DEPLOYED — هیچ migration روی production اجرا نشده.
+- **Next:** بازبینی PR؛ Backup پیش از merge (شاخه main خودکار deploy می‌شود و migration 007 را اجرا می‌کند). `/usage` هنوز سهمیه `private_user` را نشان نمی‌دهد. هشدار rollback در `ARCHITECTURE_FA.md`.
+- **Local sync:** `git fetch origin && git switch feat/private-mode-foundation && git pull`

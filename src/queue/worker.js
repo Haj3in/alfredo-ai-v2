@@ -15,6 +15,13 @@ import { QUOTA_EXCEEDED, AI_UNAVAILABLE } from '../bot/texts.js';
 import { claimJob, completeJob, retryJob, enqueueJob, extendJobLock } from './repository.js';
 import { getUserSettings, getGroupSettings, isBlocked } from '../database/repository.js';
 import { getAiTokenCaps } from '../ai/token-caps.js';
+import { getPrivateChatAccess } from '../private-mode/service.js';
+
+// The private profile takes none of the user's public settings.
+const PRIVATE_PROFILE_SETTINGS = Object.freeze({ tone_profile: 'unfiltered', tone_intensity: 5 });
+// Errors raised around private content may quote it, so only a short code is ever logged or stored.
+const errorCode = (error) => (/^[A-Z0-9_]{1,40}$/i.test(String(error?.code || error?.error_code || ''))
+  ? String(error.code || error.error_code) : 'unknown');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let broadcastBusy = false;
@@ -105,10 +112,19 @@ async function ownerAiUnavailableNotice({ userId, chatType, error }) {
 
 export async function processAiReply(bot, payload) {
   const { message, userId, chatId, chatType, messageText } = payload;
+  const isPrivateProfile = payload.profile === 'private';
+  const profile = isPrivateProfile ? 'private' : 'public';
+  // A private job runs only under the exact grant it was queued with, and is
+  // otherwise dropped. It is never re-run through the public profile.
+  const stillAllowed = async () => !isPrivateProfile || (
+    chatType === 'private' && String(chatId) === String(userId)
+    && Boolean(payload.grant) && (await getPrivateChatAccess(message?.chat, userId)) === payload.grant
+  );
+  if (!(await stillAllowed())) return;
   if ((await checkTargetedSpam({ chatId, userId, targeted: false })).action === 'silent') return;
   const mode = payload.mode === 'auto' && chatType !== 'private' ? 'auto' : 'direct';
   if (await isBlocked(userId)) return;
-  const userSettings = await getUserSettings(userId);
+  const userSettings = isPrivateProfile ? PRIVATE_PROFILE_SETTINGS : await getUserSettings(userId);
   const groupSettings = chatType === 'private' ? null : await getGroupSettings(chatId);
   if (chatType !== 'private' && mode === 'direct' && groupSettings?.mention_enabled === false) return;
   if (mode === 'auto' && !(await reserveAutoGroupAttempt(chatId))) return;
@@ -118,7 +134,7 @@ export async function processAiReply(bot, payload) {
     : { profile: groupSettings.tone_profile, intensity: groupSettings.tone_intensity };
   const personality = buildPersonalityPrompt({ ...tone, displayName: 'Alfredo' });
   const memoryEnabled = chatType === 'private' || groupSettings?.memory_enabled !== false;
-  const messages = await buildConversationMessages({ chat: message.chat, userId, userText: messageText, personality, memoryEnabled });
+  const messages = await buildConversationMessages({ chat: message.chat, userId, userText: messageText, personality, memoryEnabled, profile });
   if (chatType === 'private') messages.splice(1, 0, { role: 'system', content: memoryLearningInstruction() });
   const tokenCaps = await getAiTokenCaps();
   const maxOutputTokens = chatType === 'private' ? tokenCaps.private : (mode === 'auto' ? Math.min(tokenCaps.group, 128) : tokenCaps.group);
@@ -126,10 +142,11 @@ export async function processAiReply(bot, payload) {
   const geminiMaxOutputTokens = chatType === 'private' ? null : (mode === 'auto' ? 128 : 450);
   if (mode === 'auto') messages.push({ role: 'system', content: 'این پیام بدون منشن یا خطاب مستقیم رسیده است. فقط اگر واقعاً نکته مفید، شوخی طبیعی یا پاسخ اجتماعی مناسبی داری جواب بده؛ اگر سکوت بهتر است، دقیقاً فقط [[NO_REPLY]] برگردان و هیچ متن دیگری ننویس.' });
 
+  if (!(await stillAllowed())) return;
   let reservation;
   try {
     reservation = await reserveQuota({
-      userId, chatId, chatType,
+      userId, chatId, chatType, profile,
       userOverride: userSettings.daily_limit_override,
       groupOverride: groupSettings?.daily_limit_override,
       memberGroupOverride: groupSettings?.member_daily_limit_override,
@@ -145,10 +162,17 @@ export async function processAiReply(bot, payload) {
 
   let result;
   try {
-    result = await generateCompletion({ userId, chatId, chatType, messages, maxOutputTokens, geminiMaxOutputTokens });
+    // Other users' shared keys never carry private content.
+    result = await generateCompletion({
+      userId, chatId, chatType, messages, maxOutputTokens, geminiMaxOutputTokens,
+      ...(isPrivateProfile ? { allowShared: false, beforeAttempt: stillAllowed } : {})
+    });
   } catch (error) {
     await finishQuota(reservation, { commit: false }).catch(() => {});
-    console.error('[ai] provider chain exhausted', { userId, chatId, details: error.details || error.message });
+    if (!(await stillAllowed())) return;
+    console.error('[ai] provider chain exhausted', isPrivateProfile
+      ? { profile, code: errorCode(error) }
+      : { userId, chatId, details: error.details || error.message });
     const failureNotice = await ownerAiUnavailableNotice({ userId, chatType, error });
     await bot.api.sendMessage(chatId, failureNotice, {
       ...HTML,
@@ -159,7 +183,7 @@ export async function processAiReply(bot, payload) {
 
   // A user may delete their account or be blocked while a provider call is in
   // flight. Re-check before sending or persisting any result.
-  if (await isBlocked(userId)) {
+  if (await isBlocked(userId) || !(await stillAllowed())) {
     await finishQuota(reservation, { commit: false }).catch(() => {});
     return;
   }
@@ -170,7 +194,7 @@ export async function processAiReply(bot, payload) {
   if (chatType === 'private') {
     const learned = parseLearnedReply(result.answer);
     result.answer = learned.answer || 'ببخشید، نتونستم پاسخ رو درست آماده کنم. دوباره امتحان کن.';
-    await saveLearnedMemories({ chat: message.chat, userId, userText: messageText, updates: learned.updates })
+    await saveLearnedMemories({ chat: message.chat, userId, userText: messageText, updates: learned.updates, profile })
       .catch((error) => console.error('[memory] model-proposed save failed', String(error?.code || 'unknown').slice(0, 32)));
   }
   if (mode === 'auto' && String(result.answer || '').trim() === '[[NO_REPLY]]') return;
@@ -181,13 +205,14 @@ export async function processAiReply(bot, payload) {
   try {
     const chunks = formatAiResponse(result.answer);
     for (const [index, chunk] of chunks.entries()) {
+      if (!(await stillAllowed())) return;
       await bot.api.sendMessage(chatId, chunk, {
         ...HTML,
         ...(index === 0 ? { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } } : {})
       });
     }
   } catch (error) {
-    console.error('[telegram] AI answer delivery failed after successful generation', error);
+    console.error('[telegram] AI answer delivery failed after successful generation', isPrivateProfile ? errorCode(error) : error);
     return;
   }
 
@@ -196,9 +221,12 @@ export async function processAiReply(bot, payload) {
       .catch((error) => console.error('[ai] could not save spontaneous reply fingerprint', error.message));
   }
   if (memoryEnabled) {
-    await saveConversationTurn(message.chat, userId, messageText, result.answer)
-      .catch((error) => console.error('[memory] conversation turn could not be saved', error.message));
+    await saveConversationTurn(message.chat, userId, messageText, result.answer, profile)
+      .catch((error) => console.error('[memory] conversation turn could not be saved', isPrivateProfile ? errorCode(error) : error.message));
   }
+
+  // Ad counters belong to the public profile; the private profile carries no ads.
+  if (isPrivateProfile) return;
 
   try {
     const ad = await maybeGetAd({
@@ -323,8 +351,10 @@ async function processOne(bot) {
     else throw new Error(`Unknown job type: ${job.job_type}`);
     await completeJob(job.id);
   } catch (error) {
-    console.error(`[queue] job ${job.id} (${job.job_type}) failed`, error);
-    await retryJob(job.id, error, Math.min(60, 2 ** Math.min(job.attempts, 5)));
+    const privateJob = job.payload?.profile === 'private';
+    const safeError = privateJob ? new Error(errorCode(error)) : error;
+    console.error(`[queue] job ${job.id} (${job.job_type}) failed`, privateJob ? safeError.message : error);
+    await retryJob(job.id, safeError, Math.min(60, 2 ** Math.min(job.attempts, 5)));
   } finally {
     clearInterval(lockTimer);
     if (isBroadcast) broadcastBusy = false;

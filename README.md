@@ -83,6 +83,8 @@ The owner is exclusively `BOT_OWNER_ID` from the process environment. No in-chat
 - `/broadcastcancel BROADCAST_ID`
 - `/ad set Ad text | https://example.com | 10`
 - `/ad on`, `/ad off` and `/ad stats` (impressions and tracked clicks)
+- `/privatemode status|on|off`, `/privateadd ID`, `/privateremove ID`, `/privateuser ID on|off`, `/privateusers` — Private Mode access control (off by default; owner private chat only, silent elsewhere). See [the architecture notes](docs/ARCHITECTURE_FA.md).
+- `/quota private_user TELEGRAM_ID REQUESTS TOKENS RPM` — separate personal quota for the private profile
 
 A daily request, daily token or per-minute limit of `0` is treated as unlimited for that dimension; the other scopes and the global protective limit still apply. Defaults include 8 RPM per user, 24 RPM per group, 5 RPM per member-in-group and 120 RPM globally; change them through `/quota` or environment settings. For spontaneous group participation, disable Telegram BotFather privacy mode (`/setprivacy` → Disable) and grant the bot access to group messages; otherwise Telegram will only deliver updates allowed by its privacy settings. The pending AI queue is separately bounded by `AI_MAX_PENDING_PER_SCOPE` per user and per group; job locks are extended while long provider chains are running.
 

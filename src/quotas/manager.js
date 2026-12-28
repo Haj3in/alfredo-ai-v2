@@ -46,7 +46,7 @@ function effectiveLimits(scopeType, policy, override, { exempt, subscription }) 
   let requests = override === null || override === undefined ? Number(policy.daily_requests) : Number(override);
   let tokens = Number(policy.daily_tokens);
   let perMinute = Number(policy.per_minute);
-  if (exempt && (scopeType === 'user' || scopeType === 'member_group')) return { requests: 0, tokens: 0, perMinute: 0 };
+  if (exempt && ['user', 'member_group', 'private_user'].includes(scopeType)) return { requests: 0, tokens: 0, perMinute: 0 };
   if (subscription && scopeType === 'user') {
     requests = raise(requests, subscription.daily_requests);
     tokens = raise(tokens, subscription.daily_tokens);
@@ -61,7 +61,7 @@ async function getEntitlement(userId, db) {
   return { exempt, subscription };
 }
 
-export async function reserveQuota({ userId, chatId, chatType, userOverride = null, groupOverride = null, memberGroupOverride = null, estimatedTokens = 1000 }) {
+export async function reserveQuota({ userId, chatId, chatType, userOverride = null, groupOverride = null, memberGroupOverride = null, estimatedTokens = 1000, profile = 'public' }) {
   const globalPolicy = await pool.query(`SELECT value FROM global_settings WHERE key='quota_defaults'`);
   const defaults = globalPolicy.rows[0]?.value || {};
   const timezone = defaults.timezone || 'Asia/Tehran';
@@ -72,6 +72,8 @@ export async function reserveQuota({ userId, chatId, chatType, userOverride = nu
     { type: 'global', id: 'platform', override: null, defaultLimit: Number(defaults.global_daily ?? env.defaultGlobalDailyLimit), defaultPerMinute: Number(defaults.global_rpm ?? env.defaultGlobalRpm) },
     { type: 'user', id: String(userId), override: userOverride, defaultLimit: Number(defaults.user_daily ?? env.defaultUserDailyLimit), defaultPerMinute: Number(defaults.user_rpm ?? env.defaultUserRpm) }
   ];
+  // Private Mode has its own personal bucket. Only the platform-wide ceiling is shared.
+  if (profile === 'private') scopes[1] = { ...scopes[1], type: 'private_user', override: null };
   if (chatType !== 'private') {
     scopes.push({ type: 'group', id: String(chatId), override: groupOverride, defaultLimit: Number(defaults.group_daily ?? env.defaultGroupDailyLimit), defaultPerMinute: Number(defaults.group_rpm ?? env.defaultGroupRpm) });
     scopes.push({ type: 'member_group', id: `${chatId}:${userId}`, override: memberGroupOverride, defaultLimit: Number(defaults.member_group_daily ?? env.defaultMemberGroupDailyLimit), defaultPerMinute: Number(defaults.member_group_rpm ?? env.defaultMemberGroupRpm) });

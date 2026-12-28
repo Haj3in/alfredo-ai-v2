@@ -23,7 +23,7 @@ async function logUsage({ requestId, userId, chatId, provider = 'gemini', model,
  * first. If the selected hosted provider fails, the platform Gemini pool and
  * the explicitly shared Gemini pool remain available as fallbacks.
  */
-export async function generateCompletion({ userId, chatId, chatType, messages, preferredModel = null, maxOutputTokens = env.aiMaxOutputTokens, geminiMaxOutputTokens = null }, { send = requestGemini } = {}) {
+export async function generateCompletion({ userId, chatId, chatType, messages, preferredModel = null, maxOutputTokens = env.aiMaxOutputTokens, geminiMaxOutputTokens = null, allowShared = true, beforeAttempt = null }, { send = requestGemini } = {}) {
   const requestId = randomUUID();
   const errors = [];
   const isPrivate = chatType === 'private';
@@ -42,6 +42,13 @@ export async function generateCompletion({ userId, chatId, chatType, messages, p
   };
   let skippedSystemCredentials = 0;
 
+  // Lets a caller cancel between attempts; thrown outside the per-provider error handling.
+  async function assertStillAllowed() {
+    if (beforeAttempt && !(await beforeAttempt())) {
+      throw Object.assign(new Error('AI request cancelled'), { code: 'AI_REQUEST_CANCELLED' });
+    }
+  }
+
   async function attemptGeminiCredential(credential, source) {
     if (credential.project_ref && cooledProjects.has(credential.project_ref)) return null;
     const model = resolveGeminiModel({
@@ -54,6 +61,7 @@ export async function generateCompletion({ userId, chatId, chatType, messages, p
       return null;
     }
 
+    await assertStillAllowed();
     let result;
     try {
       const apiKey = revealCredential(credential, env.encryptionKey);
@@ -87,6 +95,7 @@ export async function generateCompletion({ userId, chatId, chatType, messages, p
     const apiKey = provider === 'openrouter' ? env.openRouterApiKey : provider === 'manageit' ? env.manageItApiKey : '';
     const model = providerModels[provider];
     const sender = provider === 'openrouter' ? requestOpenRouter : requestManageIt;
+    await assertStillAllowed();
     try {
       if (!apiKey) {
         const variable = provider === 'openrouter' ? 'OPENROUTER_API_KEY' : 'MANAGEIT_API_KEY';
@@ -139,7 +148,7 @@ export async function generateCompletion({ userId, chatId, chatType, messages, p
     if (answer) return answer;
   }
 
-  for (const credential of await listSharedCandidates({ excludeOwnerId: isPrivate ? userId : null })) {
+  for (const credential of allowShared ? await listSharedCandidates({ excludeOwnerId: isPrivate ? userId : null }) : []) {
     const answer = await attemptGeminiCredential(credential, 'shared');
     if (answer) return answer;
   }
