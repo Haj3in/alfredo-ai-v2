@@ -165,7 +165,20 @@ export async function processAiReply(bot, payload) {
   const messages = await buildConversationMessages({ chat: message.chat, userId, userText: messageText, personality, memoryEnabled, profile, grant: payload.grant });
   if (chatType === 'private') messages.splice(1, 0, { role: 'system', content: memoryLearningInstruction() });
   if (isPrivateProfile && payload.image) {
-    const image = await downloadPrivateTelegramImage(bot, payload.image);
+    let image;
+    try {
+      image = await downloadPrivateTelegramImage(bot, payload.image);
+    } catch (error) {
+      if (await stillAllowed()) {
+        const notice = error?.code === 'IMAGE_TOO_LARGE'
+          ? 'حجم تصویر بیشتر از سقف ۱۰ مگابایت است. لطفاً تصویر کوچک‌تری بفرست.'
+          : 'فعلاً نتونستم تصویر رو دریافت کنم. یک‌بار دیگه ارسالش کن.';
+        await bot.api.sendMessage(chatId, notice, {
+          reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true }
+        }).catch(() => {});
+      }
+      return;
+    }
     const userMessage = messages.at(-1);
     userMessage.content = [
       ...(String(userMessage.content || '').trim() ? [{ text: String(userMessage.content).slice(0, 5000) }] : [{ text: 'لطفاً تصویر پیوست‌شده را با دقت تحلیل کن.' }]),
