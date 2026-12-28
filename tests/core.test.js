@@ -185,7 +185,7 @@ test('Gemini request body enables Google Search grounding only when explicitly r
   const ordinary = buildGeminiRequestBody(messages);
   const research = buildGeminiRequestBody(messages, { enableGoogleSearch: true });
   assert.equal(ordinary.tools, undefined);
-  assert.deepEqual(research.tools, [{ google_search: {} }]);
+  assert.deepEqual(research.tools, [{ googleSearch: {} }]);
 });
 
 test('Gemini request body combines system instructions and preserves conversational roles', () => {
