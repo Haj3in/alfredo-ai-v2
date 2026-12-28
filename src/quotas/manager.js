@@ -46,7 +46,7 @@ function effectiveLimits(scopeType, policy, override, { exempt, subscription }) 
   let requests = override === null || override === undefined ? Number(policy.daily_requests) : Number(override);
   let tokens = Number(policy.daily_tokens);
   let perMinute = Number(policy.per_minute);
-  if (exempt && (scopeType === 'user' || scopeType === 'member_group')) return { requests: 0, tokens: 0, perMinute: 0 };
+  if (exempt && ['user', 'member_group', 'private_user'].includes(scopeType)) return { requests: 0, tokens: 0, perMinute: 0 };
   if (subscription && scopeType === 'user') {
     requests = raise(requests, subscription.daily_requests);
     tokens = raise(tokens, subscription.daily_tokens);
@@ -61,7 +61,7 @@ async function getEntitlement(userId, db) {
   return { exempt, subscription };
 }
 
-export async function reserveQuota({ userId, chatId, chatType, userOverride = null, groupOverride = null, memberGroupOverride = null, estimatedTokens = 1000 }) {
+export async function reserveQuota({ userId, chatId, chatType, userOverride = null, groupOverride = null, memberGroupOverride = null, estimatedTokens = 1000, profile = 'public' }) {
   const globalPolicy = await pool.query(`SELECT value FROM global_settings WHERE key='quota_defaults'`);
   const defaults = globalPolicy.rows[0]?.value || {};
   const timezone = defaults.timezone || 'Asia/Tehran';
@@ -72,6 +72,11 @@ export async function reserveQuota({ userId, chatId, chatType, userOverride = nu
     { type: 'global', id: 'platform', override: null, defaultLimit: Number(defaults.global_daily ?? env.defaultGlobalDailyLimit), defaultPerMinute: Number(defaults.global_rpm ?? env.defaultGlobalRpm) },
     { type: 'user', id: String(userId), override: userOverride, defaultLimit: Number(defaults.user_daily ?? env.defaultUserDailyLimit), defaultPerMinute: Number(defaults.user_rpm ?? env.defaultUserRpm) }
   ];
+  // Private Mode counts only in its own buckets, including its own platform-wide ceiling.
+  if (profile === 'private') {
+    scopes[0] = { ...scopes[0], type: 'private_global' };
+    scopes[1] = { ...scopes[1], type: 'private_user', override: null };
+  }
   if (chatType !== 'private') {
     scopes.push({ type: 'group', id: String(chatId), override: groupOverride, defaultLimit: Number(defaults.group_daily ?? env.defaultGroupDailyLimit), defaultPerMinute: Number(defaults.group_rpm ?? env.defaultGroupRpm) });
     scopes.push({ type: 'member_group', id: `${chatId}:${userId}`, override: memberGroupOverride, defaultLimit: Number(defaults.member_group_daily ?? env.defaultMemberGroupDailyLimit), defaultPerMinute: Number(defaults.member_group_rpm ?? env.defaultMemberGroupRpm) });
@@ -162,12 +167,14 @@ export async function finishQuota(reservation, { commit, tokens = 0 } = {}) {
   });
 }
 
-export async function getUsage({ userId, chatId = null, chatType = 'private', userOverride = null, groupOverride = null, memberGroupOverride = null }) {
+export async function getUsage({ userId, chatId = null, chatType = 'private', userOverride = null, groupOverride = null, memberGroupOverride = null, profile = 'public' }) {
   const defaultsResult = await pool.query(`SELECT value FROM global_settings WHERE key='quota_defaults'`);
   const defaults = defaultsResult.rows[0]?.value || {};
   const timezone = defaults.timezone || 'Asia/Tehran';
   const today = dayKey(timezone);
-  const entitlement = await getEntitlement(userId, pool);
+  const found = await getEntitlement(userId, pool);
+  // Subscriptions raise public limits only.
+  const entitlement = profile === 'private' ? { ...found, subscription: null } : found;
   const scopes = [
     ['global', 'platform', null, Number(defaults.global_daily ?? env.defaultGlobalDailyLimit), Number(defaults.global_rpm ?? env.defaultGlobalRpm)],
     ['user', String(userId), userOverride, Number(defaults.user_daily ?? env.defaultUserDailyLimit), Number(defaults.user_rpm ?? env.defaultUserRpm)],
@@ -176,6 +183,11 @@ export async function getUsage({ userId, chatId = null, chatType = 'private', us
       ['member_group', `${chatId}:${userId}`, memberGroupOverride, Number(defaults.member_group_daily ?? env.defaultMemberGroupDailyLimit), Number(defaults.member_group_rpm ?? env.defaultMemberGroupRpm)]
     ])
   ];
+  if (profile === 'private') {
+    scopes[0][0] = 'private_global';
+    scopes[1][0] = 'private_user';
+    scopes[1][2] = null;
+  }
   const rows = [];
   for (const [type, id, override, fallbackLimit, fallbackPerMinute] of scopes) {
     const result = await pool.query(
@@ -202,7 +214,7 @@ export async function getUsage({ userId, chatId = null, chatType = 'private', us
       tokens: Number(row?.tokens_used || 0),
       tokenLimit: limits.tokens,
       perMinute: limits.perMinute,
-      exempt: entitlement.exempt && (type === 'user' || type === 'member_group')
+      exempt: entitlement.exempt && ['user', 'member_group', 'private_user'].includes(type)
     });
   }
   const account = entitlement.exempt ? 'exempt' : entitlement.subscription ? 'subscription' : 'regular';

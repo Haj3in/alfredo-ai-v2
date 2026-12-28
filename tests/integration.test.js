@@ -56,7 +56,7 @@ test('PostgreSQL integration', { skip }, async (t) => {
     await migrate();
     const [row] = await q("SELECT status,disabled_reason,encrypted_secret,is_shared FROM api_credentials WHERE provider='openrouter'");
     assert.deepEqual(row, { status: 'disabled', disabled_reason: 'openrouter_retired', encrypted_secret: secret, is_shared: false });
-    assert.equal((await q('SELECT count(*)::int AS n FROM schema_migrations'))[0].n, 6);
+    assert.equal((await q('SELECT count(*)::int AS n FROM schema_migrations'))[0].n, 7);
     assert.equal((await q("SELECT count(*)::int AS n FROM required_channels WHERE chat_id='@legacy_channel'"))[0].n, 1);
     await pool.query("DELETE FROM required_channels WHERE chat_id='@legacy_channel'");
     await pool.query("UPDATE global_settings SET value=jsonb_build_object('enabled',false,'channel_id','@legacy_channel','channel_url','https://t.me/legacy_channel') WHERE key='channel_gate'");
@@ -433,5 +433,420 @@ test('PostgreSQL integration', { skip }, async (t) => {
     memberStatus = 'member';
     await press(700002, 'group:ai_toggle', groupChat);
     assert.equal((await q('SELECT ai_enabled FROM group_settings WHERE chat_id=-100600'))[0].ai_enabled, true);
+  });
+
+  // ---- Private Mode ----
+  const privateMode = await import('../src/private-mode/service.js');
+  const { processAiReply } = await import('../src/queue/worker.js');
+  const TRUSTED = 800001;
+  const PUBLIC = 800002;
+  const actorId = OWNER;
+  const workerBot = { api: { sendMessage: async (chatId, text) => { calls.push({ method: 'sendMessage', chat_id: chatId, text }); return {}; } } };
+  const groupChat = { id: -100800, type: 'supergroup', title: 'g' };
+
+  const privateFixture = async () => {
+    await reset();
+    await pool.query('TRUNCATE jobs, conversations, conversation_summaries, memories, private_mode_users, private_mode_settings, targeted_conversation_mutes');
+    await pool.query('UPDATE private_mode_state SET enabled=false');
+    for (const id of [Number(OWNER), TRUSTED, PUBLIC]) await user(id);
+    await addKey('system', 'platform', 'system', 'system-project');
+    memberStatus = 'member';
+  };
+  const allow = async () => {
+    await privateMode.setPrivateMode({ actorId, enabled: true });
+    await privateMode.addPrivateUser({ actorId, userId: TRUSTED });
+  };
+  // Sends a message through the real handlers and takes the job it queued.
+  const queued = async (id, text, chat) => {
+    await pool.query('TRUNCATE jobs, targeted_conversation_mutes');
+    await say(id, text, chat);
+    const [job] = await q('SELECT payload FROM jobs ORDER BY id DESC LIMIT 1');
+    await pool.query('TRUNCATE jobs');
+    return job?.payload;
+  };
+  // Runs one job against a fake Gemini; returns the prompts it received and what was sent.
+  const work = async (t, payload, { answer = 'ANSWER', status = 200, during } = {}) => {
+    const prompts = [];
+    const fake = t.mock.method(globalThis, 'fetch', async (_url, options) => {
+      prompts.push(String(options.body));
+      await during?.();
+      const body = status === 200
+        ? { candidates: [{ content: { parts: [{ text: answer }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } }
+        : { error: { message: `rejected: ${payload.messageText}` } };
+      return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    });
+    calls.length = 0;
+    try { await processAiReply(workerBot, payload); } finally { fake.mock.restore(); }
+    return { prompts, sent: calls.filter((c) => c.method === 'sendMessage').map((c) => c.text) };
+  };
+  const count = async (sql) => (await q(`SELECT count(*)::int AS n FROM ${sql}`))[0].n;
+
+  await t.test('private mode is off by default and only the owner manages it, in private chat', async () => {
+    await privateFixture();
+    assert.equal((await privateMode.getPrivateModeStatus({ actorId })).enabled, false);
+    for (const attempt of [
+      () => privateMode.setPrivateMode({ actorId: TRUSTED, enabled: true }),
+      () => privateMode.addPrivateUser({ actorId: TRUSTED, userId: TRUSTED }),
+      () => privateMode.setPrivateUserEnabled({ actorId: TRUSTED, userId: TRUSTED, enabled: true }),
+      () => privateMode.removePrivateUser({ actorId: TRUSTED, userId: TRUSTED }),
+      () => privateMode.listPrivateUsers({ actorId: TRUSTED }),
+      () => privateMode.getPrivateModeStatus({ actorId: TRUSTED })
+    ]) await assert.rejects(attempt(), { code: 'FORBIDDEN' });
+
+    const commands = ['/privatemode on', `/privateadd ${TRUSTED}`, `/privateuser ${TRUSTED} on`, `/privateremove ${TRUSTED}`, '/privateusers', '/privatemode status'];
+    memberStatus = 'administrator';
+    for (const command of commands) {
+      assert.equal(await say(TRUSTED, command), '', `non-owner: ${command}`);
+      assert.equal(await say(TRUSTED, command, groupChat), '', `group: ${command}`);
+      assert.equal(await say(Number(OWNER), command, groupChat), '', `owner in group: ${command}`);
+    }
+    assert.equal(await count('private_mode_users'), 0);
+    assert.equal(await count('private_mode_state WHERE enabled'), 0);
+
+    assert.match(await say(Number(OWNER), '/privatemode on'), /روشن/);
+    await say(Number(OWNER), `/privateadd ${TRUSTED}`);
+    assert.match(await say(Number(OWNER), '/privateusers'), /800001.*فعال/);
+    await say(Number(OWNER), `/privateuser ${TRUSTED} off`);
+    assert.equal(await privateMode.getPrivateAccess(TRUSTED), null);
+    await say(Number(OWNER), `/privateuser ${TRUSTED} on`);
+    assert.ok(await privateMode.getPrivateAccess(TRUSTED));
+    await say(Number(OWNER), `/privateremove ${TRUSTED}`);
+    assert.equal(await count('private_mode_users'), 0);
+    assert.match(await say(Number(OWNER), '/privateuser 999999 on'), /فهرست نیست/);
+    await say(Number(OWNER), '/privateadd nonsense');
+    assert.equal(await count('private_mode_users'), 0);
+    assert.match(await say(Number(OWNER), '/privatemode off'), /خاموش/);
+  });
+
+  await t.test('only authorized users in their own private chat are routed to the private profile', async () => {
+    await privateFixture();
+    await privateMode.addPrivateUser({ actorId, userId: TRUSTED });
+    for (const id of [TRUSTED, Number(OWNER)]) assert.equal((await queued(id, 'salam')).profile, undefined, 'switch off');
+    await allow();
+    for (const id of [TRUSTED, Number(OWNER)]) assert.equal((await queued(id, 'salam')).profile, 'private');
+    const publicJob = await queued(PUBLIC, 'salam');
+    assert.deepEqual([publicJob.profile, publicJob.grant], [undefined, undefined]);
+    memberStatus = 'administrator';
+    await say(TRUSTED, '/bind', groupChat);
+    const groupJob = await queued(TRUSTED, 'Alfredo salam chetori?', groupChat);
+    assert.equal(groupJob.chatType, 'group');
+    assert.equal(groupJob.profile, undefined);
+    assert.equal(await privateMode.getPrivateChatAccess(groupChat, TRUSTED), null);
+  });
+
+  await t.test('revoke or switch-off after enqueue stops the job; a re-grant does not revive it', async (t) => {
+    const revocations = {
+      off: () => privateMode.setPrivateMode({ actorId, enabled: false }),
+      disabled: () => privateMode.setPrivateUserEnabled({ actorId, userId: TRUSTED, enabled: false }),
+      removed: () => privateMode.removePrivateUser({ actorId, userId: TRUSTED })
+    };
+    for (const [name, revoke] of Object.entries(revocations)) {
+      await privateFixture();
+      await allow();
+      const payload = await queued(TRUSTED, 'soal');
+      await revoke();
+      const blocked = await work(t, payload);
+      assert.deepEqual([blocked.prompts, blocked.sent], [[], []], name);
+      await allow();
+      const stale = await work(t, payload);
+      assert.deepEqual([stale.prompts, stale.sent], [[], []], `${name} then re-granted`);
+      assert.equal(await count('quota_reservations'), 0);
+      assert.equal(await count('conversations'), 0, 'no public fallback');
+    }
+    // Repeating "on" or "add" is not a new grant, so queued work survives it.
+    await privateFixture();
+    await allow();
+    const payload = await queued(TRUSTED, 'soal');
+    await allow();
+    assert.deepEqual((await work(t, payload)).sent, ['ANSWER']);
+    // Another chat's job cannot borrow the grant.
+    assert.deepEqual((await work(t, { ...payload, chatType: 'group' })).prompts, []);
+    assert.deepEqual((await work(t, { ...payload, chatId: String(PUBLIC) })).prompts, []);
+  });
+
+  await t.test('access revoked during a provider call suppresses the answer and further attempts', async (t) => {
+    await privateFixture();
+    await allow();
+    await addKey('system', 'platform', 'second', 'second-project');
+    const revoke = () => privateMode.setPrivateMode({ actorId, enabled: false });
+    const payload = await queued(TRUSTED, 'soal');
+    const late = await work(t, payload, { during: revoke });
+    assert.deepEqual([late.prompts.length, late.sent], [1, []]);
+    assert.equal(await count('conversations'), 0);
+    assert.equal(await count("quota_reservations WHERE status='released'"), 1);
+    await allow();
+    const failing = await work(t, await queued(TRUSTED, 'soal'), { status: 500, during: revoke });
+    assert.deepEqual([failing.prompts.length, failing.sent], [1, []], 'no second key is tried');
+  });
+
+  await t.test('private and public memory, history, settings, shared keys and quotas stay separate', async (t) => {
+    await privateFixture();
+    await user(800003);
+    await addKey('user', 800003, 'donor');
+    await shared.setKeySharing({ userId: 800003, shared: true });
+    await flag('shared_api_pool_enabled', true);
+    await pool.query("UPDATE user_settings SET tone_profile='polite', tone_intensity=1 WHERE user_id=$1", [TRUSTED]);
+
+    const before = await queued(TRUSTED, 'PUBLICSECRET');
+    await work(t, before, { answer: 'public-answer' });
+    await say(TRUSTED, '/remember PUBLICMEMO');
+
+    await allow();
+    const privateGrant = await privateMode.getPrivateChatAccess({ type: 'private', id: TRUSTED }, TRUSTED);
+    const { getMemoryContext, listMemories } = await import('../src/memory/repository.js');
+    await assert.rejects(() => getMemoryContext({ type: 'private', id: TRUSTED }, TRUSTED, 'private', null), { code: 'PRIVATE_ACCESS_REVOKED' });
+    await assert.rejects(() => listMemories({ type: 'private', id: TRUSTED }, TRUSTED, 'private', null), { code: 'PRIVATE_ACCESS_REVOKED' });
+    assert.equal((await getMemoryContext({ type: 'private', id: TRUSTED }, TRUSTED, 'private', privateGrant)).privateMemoryOnly, true);
+    await say(TRUSTED, '/remember PRIVATEMEMO');
+    await queued(TRUSTED, 'من تریدرم');
+    assert.deepEqual(await q("SELECT scope_type FROM memories WHERE content='من تریدرم'"), [{ scope_type: 'private_mode' }], 'automatic capture');
+    assert.doesNotMatch(await say(TRUSTED, '/memory'), /PUBLICMEMO/);
+    const inPrivate = await work(t, await queued(TRUSTED, 'PRIVATESECRET'), { answer: 'private-answer' });
+    assert.doesNotMatch(inPrivate.prompts[0], /PUBLIC(SECRET|MEMO)|public-answer/);
+    assert.match(inPrivate.prompts[0], /PRIVATEMEMO/);
+    const { buildPersonalityPrompt } = await import('../src/personality/profiles.js');
+    const system = (profile, intensity) => JSON.stringify(buildPersonalityPrompt({ profile, intensity, displayName: 'Alfredo' })).slice(1, -1);
+    assert.ok(inPrivate.prompts[0].includes(system('unfiltered', 5)), 'public tone settings are not applied');
+    await press(TRUSTED, 'user:tone:casual');
+    assert.equal((await q('SELECT tone_profile FROM user_settings WHERE user_id=$1', [TRUSTED]))[0].tone_profile, 'polite');
+    assert.ok((await work(t, await queued(TRUSTED, 'tone'))).prompts[0].includes(system('casual', 5)));
+    const second = await work(t, await queued(TRUSTED, 'again'));
+    assert.match(second.prompts[0], /PRIVATESECRET/, 'private history is kept in its own scope');
+
+    const buckets = await q('SELECT scope_type,requests_used FROM quota_buckets WHERE scope_id=$1 ORDER BY scope_type', [String(TRUSTED)]);
+    assert.deepEqual(buckets, [{ scope_type: 'private_user', requests_used: 3 }, { scope_type: 'user', requests_used: 1 }]);
+    await pool.query("UPDATE quota_policies SET daily_requests=3 WHERE scope_type='private_user' AND scope_id=$1", [String(TRUSTED)]);
+    const limited = await work(t, await queued(TRUSTED, 'third'));
+    assert.equal(limited.prompts.length, 0);
+
+    // A failing system key must not spill private content onto another user's shared key.
+    await pool.query("UPDATE quota_policies SET daily_requests=50 WHERE scope_type='private_user'");
+    const failed = await work(t, await queued(TRUSTED, 'fourth'), { status: 500 });
+    assert.equal(failed.prompts.length, 1);
+    assert.equal(await count("ai_usage WHERE key_source='shared'"), 0);
+
+    await privateMode.setPrivateMode({ actorId, enabled: false });
+    assert.match(await say(TRUSTED, '/memory'), /PUBLICMEMO/);
+    assert.doesNotMatch(await say(TRUSTED, '/memory'), /PRIVATEMEMO/);
+    await pool.query("UPDATE api_credentials SET status='active', cooldown_until=NULL");
+    const after = await work(t, await queued(TRUSTED, 'back'));
+    assert.match(after.prompts[0], /PUBLICSECRET/);
+    assert.doesNotMatch(after.prompts[0], /PRIVATE(SECRET|MEMO)|private-answer/);
+    assert.ok(after.prompts[0].includes(system('polite', 1)));
+    assert.equal(await count("memories WHERE scope_type='private_mode'"), 2, 'revoking keeps private data');
+
+    await deleteUserData(TRUSTED);
+    assert.equal(await count("conversations WHERE scope_id='800001'"), 0);
+    assert.equal(await count("memories WHERE scope_id='800001'"), 0);
+    assert.equal(await count("quota_buckets WHERE scope_id='800001'"), 0);
+    assert.equal(await count('private_mode_users'), 0);
+  });
+
+  await t.test('private and public platform ceilings are independent and /usage follows the active profile', async (t) => {
+    await privateFixture();
+    await policy('global', 'platform', 1);
+    await work(t, await queued(PUBLIC, 'one'));
+    await allow();
+    assert.deepEqual((await work(t, await queued(TRUSTED, 'two'))).sent, ['ANSWER'], 'a full public ceiling does not block private');
+    const used = await q("SELECT scope_type,requests_used FROM quota_buckets WHERE scope_id='platform' ORDER BY scope_type");
+    assert.deepEqual(used, [{ scope_type: 'global', requests_used: 1 }, { scope_type: 'private_global', requests_used: 1 }]);
+    await say(Number(OWNER), '/quota private_global platform 1');
+    assert.equal((await work(t, await queued(TRUSTED, 'three'))).prompts.length, 0);
+    await policy('private_user', String(TRUSTED), 7);
+    await policy('user', String(TRUSTED), 9);
+    assert.match(await say(TRUSTED, '/usage'), /<b>1<\/b> از <b>7<\/b>/);
+    await privateMode.setPrivateMode({ actorId, enabled: false });
+    assert.match(await say(TRUSTED, '/usage'), /<b>0<\/b> از <b>9<\/b>/);
+  });
+
+  await t.test('private messages never reach a hosted provider', async (t) => {
+    await privateFixture();
+    await allow();
+    await pool.query("UPDATE global_settings SET value=value || '{\"default_provider\":\"openrouter\"}'::jsonb WHERE key='ai'");
+    t.after(() => pool.query("UPDATE global_settings SET value=value || '{\"default_provider\":\"gemini\"}'::jsonb WHERE key='ai'"));
+    const failed = await work(t, await queued(TRUSTED, 'soal'), { status: 500 });
+    assert.equal(failed.prompts.length, 1);
+    assert.deepEqual(await q('SELECT DISTINCT provider FROM ai_usage'), [{ provider: 'gemini' }]);
+  });
+
+  await t.test('private jobs have their own type and run through the real queue', async (t) => {
+    const { startQueueWorker } = await import('../src/queue/worker.js');
+    await privateFixture();
+    await allow();
+    await say(TRUSTED, 'soal');
+    const [job] = await q('SELECT job_type,user_scope_key FROM jobs');
+    assert.deepEqual(job, { job_type: 'ai_reply_private', user_scope_key: `user:${TRUSTED}` });
+    t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'QUEUED' }] } }] }), { status: 200 }));
+    calls.length = 0;
+    const stop = startQueueWorker(workerBot);
+    let row;
+    try {
+      for (let i = 0; i < 100 && row?.status !== 'done'; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        [row] = await q('SELECT status,payload FROM jobs');
+      }
+    } finally { stop(); }
+    assert.deepEqual(row, { status: 'done', payload: {} });
+    assert.ok(calls.some((call) => call.text === 'QUEUED'));
+    assert.equal(await count("conversations WHERE scope_type='private_mode'"), 2);
+  });
+
+  await t.test('a failed private request never logs or stores message content', async (t) => {
+    await privateFixture();
+    await allow();
+    const logged = [];
+    for (const method of ['log', 'info', 'warn', 'error']) t.mock.method(console, method, (...args) => logged.push(args));
+    await work(t, await queued(TRUSTED, 'TOPSECRETTEXT'), { status: 400 });
+    assert.ok(logged.length, 'the failure is still reported');
+    const { inspect } = await import('node:util');
+    assert.doesNotMatch(inspect(logged, { depth: 8 }), /TOPSECRETTEXT/);
+  });
+
+  // ---- revocation racing private writes ----
+  const blockers = new Set();
+  const block = async (sql) => {
+    const client = await pool.connect();
+    await client.query(`BEGIN; ${sql}`);
+    const release = async () => { if (blockers.delete(release)) { await client.query('COMMIT'); client.release(); } };
+    blockers.add(release);
+    return release;
+  };
+  const until = async (sql) => {
+    for (let i = 0; i < 200; i += 1) {
+      if ((await q(sql))[0].n > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    // Let everything go, so one failure cannot hang the rest of the run.
+    for (const release of [...blockers]) await release();
+    throw new Error(`never happened: ${sql}`);
+  };
+  const writerIsWaiting = () => until("SELECT count(*)::int AS n FROM pg_locks WHERE locktype='advisory' AND classid=7007 AND mode='ShareLock' AND NOT granted");
+  // Starts a revocation and freezes it before it commits: it owns the access lock,
+  // while plain reads (every pre-write check) still see the old, allowed state.
+  const freeze = async (revoke) => {
+    const unblock = await block('LOCK TABLE private_mode_state, private_mode_users IN EXCLUSIVE MODE');
+    const done = revoke();
+    await until("SELECT count(*)::int AS n FROM pg_locks WHERE locktype='relation' AND NOT granted");
+    return async () => { await unblock(); await done; };
+  };
+  const revocations = () => ({
+    off: () => privateMode.setPrivateMode({ actorId, enabled: false }),
+    disabled: () => privateMode.setPrivateUserEnabled({ actorId, userId: TRUSTED, enabled: false }),
+    removed: () => privateMode.removePrivateUser({ actorId, userId: TRUSTED }),
+    deleted: () => deleteUserData(TRUSTED)
+  });
+  const privateRows = async () => ({
+    memories: await count("memories WHERE scope_type='private_mode'"),
+    conversations: await count("conversations WHERE scope_type='private_mode'"),
+    settings: await count('private_mode_settings')
+  });
+  const nothing = { memories: 0, conversations: 0, settings: 0 };
+  const FACT = 'کتابی درباره نجوم می‌نویسم';
+  const learnedAnswer = JSON.stringify({ reply: 'ok', memory_updates: [{ category: 'project', evidence: FACT }] });
+
+  await t.test('a revocation committing between the access check and a private write wins', async (t) => {
+    // Each path passes its access check, then reaches its write while the revocation is in flight.
+    const paths = {
+      'automatic capture': () => say(TRUSTED, 'من تریدرم'),
+      '/remember': () => say(TRUSTED, '/remember PRIVATEMEMO'),
+      tone: () => press(TRUSTED, 'user:tone:casual')
+    };
+    for (const [kind, revoke] of Object.entries(revocations())) {
+      for (const [path, start] of Object.entries(paths)) {
+        await privateFixture();
+        await allow();
+        const release = await freeze(revoke);
+        const writing = start();
+        await writerIsWaiting();
+        await release();
+        await writing;
+        assert.deepEqual(await privateRows(), nothing, `${kind} / ${path}`);
+        assert.equal(await count('memories'), 0, `${kind} / ${path}: no public fallback`);
+      }
+
+      for (const path of ['learned memory', 'history']) {
+        await privateFixture();
+        await allow();
+        const payload = await queued(TRUSTED, `${FACT}. soal`);
+        assert.deepEqual(await privateRows(), nothing);
+        let release;
+        const start = async () => { release = await freeze(revoke); };
+        const bot = { api: { sendMessage: async () => { if (path === 'history') await start(); return {}; } } };
+        const fake = t.mock.method(globalThis, 'fetch', async () => {
+          if (path === 'learned memory') await start();
+          return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: path === 'history' ? 'ok' : learnedAnswer }] } }] }), { status: 200 });
+        });
+        const running = processAiReply(bot, payload);
+        // Deleting an account locks its quota reservation, so there the worker
+        // already queues behind the deletion while settling quota.
+        if (kind === 'deleted' && path === 'learned memory') {
+          await until("SELECT count(*)::int AS n FROM pg_locks WHERE locktype='transactionid' AND NOT granted");
+        } else await writerIsWaiting();
+        await release();
+        await running;
+        fake.mock.restore();
+        assert.deepEqual(await privateRows(), nothing, `${kind} / ${path}`);
+        assert.equal(await count('conversations'), 0, `${kind} / ${path}: no public fallback`);
+      }
+    }
+  });
+
+  await t.test('a revocation waits for a private write already in progress and keeps its data', async () => {
+    for (const [kind, revoke] of Object.entries(revocations())) {
+      await privateFixture();
+      await allow();
+      // Holds the writer inside its transaction, after its access check.
+      const unblock = await block('LOCK TABLE memories IN EXCLUSIVE MODE');
+      const writing = say(TRUSTED, '/remember PRIVATEMEMO');
+      await until("SELECT count(*)::int AS n FROM pg_locks WHERE relation='memories'::regclass AND NOT granted");
+      let finished = false;
+      const revoking = revoke().then(() => { finished = true; });
+      await until("SELECT count(*)::int AS n FROM pg_locks WHERE locktype='advisory' AND classid=7007 AND mode='ExclusiveLock' AND NOT granted");
+      assert.equal(finished, false, kind);
+      await unblock();
+      await Promise.all([writing, revoking]);
+      // Revoking keeps what was written before it; deleting the account removes it too.
+      assert.equal((await privateRows()).memories, kind === 'deleted' ? 0 : 1, kind);
+    }
+  });
+
+  await t.test('forget and clearhistory revoked mid-command delete nothing', async () => {
+    for (const command of ['/forget', '/clearhistory']) {
+      await privateFixture();
+      await allow();
+      await say(TRUSTED, '/remember PRIVATEMEMO');
+      await work(t, await queued(TRUSTED, 'soal'));
+      const before = await privateRows();
+      const release = await freeze(() => privateMode.setPrivateMode({ actorId, enabled: false }));
+      const running = say(TRUSTED, command);
+      await writerIsWaiting();
+      await release();
+      assert.match(await running, /انجام نشد/);
+      assert.deepEqual(await privateRows(), before, command);
+    }
+  });
+
+  await t.test('a job that was running across revoke and re-grant writes nothing', async (t) => {
+    for (const [kind, revoke] of Object.entries(revocations())) {
+      await privateFixture();
+      await allow();
+      const payload = await queued(TRUSTED, `${FACT}. soal`);
+      const regrant = async () => { await revoke(); await user(TRUSTED); await allow(); };
+      const late = await work(t, payload, { answer: learnedAnswer, during: regrant });
+      assert.deepEqual(late.sent, [], kind);
+      assert.deepEqual(await privateRows(), nothing, kind);
+      await assert.rejects(privateMode.withPrivateGrant(TRUSTED, payload.grant, () => assert.fail('old grant ran')), { code: 'PRIVATE_ACCESS_REVOKED' });
+    }
+  });
+
+  await t.test('the documented rollback removes 007 and it can be applied again', async () => {
+    await privateFixture();
+    await allow();
+    await say(TRUSTED, '/remember PRIVATEMEMO');
+    await pool.query(await readFile(new URL('../migrations/rollback/007_private_mode.down.sql', import.meta.url), 'utf8'));
+    assert.equal(await count("memories WHERE scope_type='private_mode'"), 0);
+    assert.equal(await count("schema_migrations WHERE name='007_private_mode.sql'"), 0);
+    await migrate();
+    assert.equal((await privateMode.getPrivateModeStatus({ actorId })).enabled, false);
   });
 });

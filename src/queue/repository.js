@@ -1,8 +1,12 @@
 import { pool, withTransaction } from '../database/pool.js';
 import { env } from '../config/env.js';
 
+// Private jobs have their own type, so code that predates Private Mode rejects
+// them as unknown instead of answering them with the public profile.
+export const PRIVATE_AI_JOB = 'ai_reply_private';
+
 export async function enqueueJob(jobType, payload, runAt = new Date(), dedupeKey = null) {
-  const isAiReply = jobType === 'ai_reply';
+  const isAiReply = jobType === 'ai_reply' || jobType === PRIVATE_AI_JOB;
   const isPrivate = payload.chatType === 'private';
   const scopeKey = isAiReply
     ? `${isPrivate ? 'private' : 'group'}:${isPrivate ? payload.userId : payload.chatId}`
@@ -71,7 +75,7 @@ export async function extendJobLock(id) {
 export async function completeJob(id) {
   // AI payloads contain user text and Telegram message metadata. Clear them as soon
   // as processing succeeds; queue history needs status, not conversation content.
-  await pool.query("UPDATE jobs SET status='done',completed_at=now(),locked_until=NULL, payload=CASE WHEN job_type='ai_reply' THEN '{}'::jsonb ELSE payload END WHERE id=$1", [id]);
+  await pool.query("UPDATE jobs SET status='done',completed_at=now(),locked_until=NULL, payload=CASE WHEN job_type IN ('ai_reply','ai_reply_private') THEN '{}'::jsonb ELSE payload END WHERE id=$1", [id]);
 }
 
 export async function retryJob(id, error, delaySeconds = 5, maxAttempts = 4) {
@@ -79,7 +83,7 @@ export async function retryJob(id, error, delaySeconds = 5, maxAttempts = 4) {
     `UPDATE jobs SET status=CASE WHEN attempts >= $4 THEN 'failed' ELSE 'pending' END,
       run_at=now()+($3 * interval '1 second'),locked_until=NULL,last_error=$2,
       completed_at=CASE WHEN attempts >= $4 THEN now() ELSE NULL END,
-      payload=CASE WHEN attempts >= $4 AND job_type='ai_reply' THEN '{}'::jsonb ELSE payload END
+      payload=CASE WHEN attempts >= $4 AND job_type IN ('ai_reply','ai_reply_private') THEN '{}'::jsonb ELSE payload END
      WHERE id=$1`,
     [id, String(error?.message || error).slice(0, 1000), delaySeconds, maxAttempts]
   );

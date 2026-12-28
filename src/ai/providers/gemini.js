@@ -76,22 +76,30 @@ export function buildGeminiRequestBody(messages, { maxTokens = 700, temperature 
   const contents = [];
 
   for (const message of Array.isArray(messages) ? messages : []) {
-    const text = typeof message?.content === 'string'
-      ? message.content
+    const rawParts = typeof message?.content === 'string'
+      ? [{ text: message.content }]
       : Array.isArray(message?.content)
-        ? message.content.map((part) => typeof part === 'string' ? part : part?.text || '').join('')
-        : '';
-    if (!text) continue;
+        ? message.content.map((part) => {
+            if (typeof part === 'string') return { text: part };
+            if (typeof part?.text === 'string') return { text: part.text };
+            if (part?.type === 'image' && typeof part.data === 'string' && typeof part.mimeType === 'string') {
+              return { inlineData: { mimeType: part.mimeType, data: part.data } };
+            }
+            return null;
+          }).filter(Boolean)
+        : [];
+    if (!rawParts.length) continue;
 
     if (message.role === 'system' || message.role === 'developer') {
-      systemText.push(text);
+      const text = rawParts.filter((part) => typeof part.text === 'string').map((part) => part.text).join('');
+      if (text) systemText.push(text);
       continue;
     }
 
     const role = message.role === 'assistant' || message.role === 'model' ? 'model' : 'user';
     const previous = contents.at(-1);
-    if (previous?.role === role) previous.parts.push({ text });
-    else contents.push({ role, parts: [{ text }] });
+    if (previous?.role === role) previous.parts.push(...rawParts);
+    else contents.push({ role, parts: rawParts });
   }
 
   const body = {
@@ -398,7 +406,7 @@ export async function requestGemini({
   const totalTokens = Number(usage.totalTokenCount || inputTokens + outputTokens);
 
   const estimatedInput = Math.max(1, Math.ceil(
-    (messages || []).reduce((total, item) => total + String(item.content || '').length, 0) / 3.5
+    (messages || []).reduce((total, item) => total + (typeof item.content === 'string' ? item.content.length : JSON.stringify(item.content || '').length), 0) / 3.5
   ));
   const estimatedOutput = Math.max(1, Math.ceil(answer.length / 3.5));
 

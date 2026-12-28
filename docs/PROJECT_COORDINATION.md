@@ -1071,3 +1071,71 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - Converted model Markdown headings, emphasis, lists, links and code into escaped Telegram HTML. Long replies split with balanced tags. The model is guided to use occasional context-appropriate emoji.
 - Files: src/bot/format-ai-response.js, src/queue/worker.js, src/personality/profiles.js, tests/format-ai-response.test.js, this document.
 - Validation: Node.js 24 and PostgreSQL 17, npm run check: 93 passed, 0 failed, 0 skipped. Telegram live rendering remains unverified. No deployment performed.
+
+
+## 2026-12-28T08:53:47+02:00 — Claude — Private Mode فاز ۱ (کنترل دسترسی و جداسازی)
+
+- **Status:** APPLIED ON BRANCH; awaiting review/merge
+- **Commit/Branch:** `feat/private-mode-foundation`
+- **Files:** `migrations/007_private_mode.sql`، `migrations/rollback/007_private_mode.down.sql`، `src/private-mode/`، `src/bot/{handlers,commands}.js`، `src/queue/worker.js`، `src/ai/orchestrator.js`، `src/memory/*`، `src/quotas/manager.js`، `src/admin/owner-service.js`، `src/database/repository.js`، `tests/`، `README.md`، `docs/ARCHITECTURE_FA.md`
+- **Change:** کلید سراسری و allowlist؛ فرمان‌های مالک؛ مسیریابی پی‌وی؛ بررسی مجدد در Worker؛ scope، سهمیه و تنظیمات مستقل.
+- **تصمیم‌های اجرایی:** سقف سراسری سهمیه مشترک مانده؛ مخزن اشتراکی و تبلیغات در پروفایل خصوصی خاموش‌اند؛ قفل کانال و block و ضداسپم مثل قبل اعمال می‌شوند؛ فرمان‌های حافظه روی پروفایل فعال همان لحظه کار می‌کنند.
+- **Tests:** `npm run check` محلی، Node 22 و PostgreSQL 16 یک‌بارمصرف: 106/106 PASS، 0 skipped (پیش از تغییر 97/97). CI (Node 24/PostgreSQL 17) روی PR بررسی شود. تماس زنده Telegram/Gemini تست نشده.
+- **Deploy:** NOT DEPLOYED — هیچ migration روی production اجرا نشده.
+- **Next:** بازبینی PR؛ Backup پیش از merge (شاخه main خودکار deploy می‌شود و migration 007 را اجرا می‌کند). `/usage` هنوز سهمیه `private_user` را نشان نمی‌دهد. هشدار rollback در `ARCHITECTURE_FA.md`.
+- **Local sync:** `git fetch origin && git switch feat/private-mode-foundation && git pull`
+
+
+## 2026-12-28T08:59:43+02:00 — Claude — رفع محدودیت‌های Private Mode فاز ۱
+
+- **Status:** APPLIED ON BRANCH; awaiting review/merge
+- **Commit/Branch:** `feat/private-mode-foundation`، PR #19
+- **Files:** `migrations/007_private_mode.sql` و rollback آن، `src/private-mode/settings.js`، `src/{ai,bot,queue,quotas,database,admin}`، `tests/integration.test.js`، مستندات
+- **Change:** جایگزین تصمیم‌ها و محدودیت‌های ورودی قبلی: سقف سراسری جدا (`private_global`)؛ پیام خصوصی فقط Gemini؛ تنظیم لحن مستقل؛ `/usage` پروفایل فعال؛ نوع job مستقل `ai_reply_private` برای جلوگیری از اجرای عمومی پس از rollback. Migration 007 ویرایش شد چون هنوز merge یا روی production اجرا نشده بود.
+- **Tests:** `npm run check` محلی، Node 22 و PostgreSQL 16: 109/109 PASS، 0 skipped. تماس زنده Telegram/Gemini تست نشده.
+- **Deploy:** NOT DEPLOYED
+- **Next:** بازبینی PR، Backup، سپس merge؛ تست زنده با دو حساب. اگر محیط آزمایشی migration قبلی 007 را اجرا کرده، باید از نو ساخته شود.
+- **Local sync:** `git pull` روی همین شاخه.
+
+
+## 2026-12-28T09:16:53+02:00 — Claude — رفع race بین revoke و نوشتن داده خصوصی
+
+- **Status:** APPLIED ON BRANCH; awaiting review/merge
+- **Commit/Branch:** `feat/private-mode-foundation`، PR #19
+- **Files:** `src/private-mode/{lock,service,settings}.js`، `src/memory/{repository,extractor}.js`، `src/queue/worker.js`، `src/bot/handlers.js`، `src/database/repository.js`، `tests/integration.test.js`، `docs/ARCHITECTURE_FA.md`
+- **Change:** بررسی grant و نوشتن خصوصی در یک transaction زیر advisory lock؛ تغییر دسترسی و حذف حساب همان قفل را انحصاری می‌گیرند. یافته بازبینی ChatGPT؛ همان مشکل در `/remember`، تنظیم لحن، `/forget` و `/clearhistory` هم رفع شد. بدون تغییر schema یا provider routing.
+- **Tests:** `npm run check` محلی، Node 22 و PostgreSQL 16: 113/113 PASS. بدون قفل یا بدون بررسی داخل transaction، تست‌های جدید FAIL می‌شوند. ۱۵ اجرای تکراری `node --test` بدون شکست.
+- **Deploy:** NOT DEPLOYED
+- **Next:** بازبینی مجدد. خارج از تضمین این تغییر: پیام در حال ارسال به Telegram یا Provider، و متن job که ممکن است هم‌زمان با revoke صف شود (اجرا نمی‌شود و با claim پاک می‌شود).
+- **Local sync:** `git pull` روی همین شاخه.
+
+
+## 2026-12-28 — ChatGPT — Private Mode فاز ۲ (شخصیت و سیاست پاسخ‌گویی)
+
+- **Status:** IMPLEMENTED ON FEATURE BRANCH; awaiting CI and review
+- **Scope:** مسیر شخصیت خصوصی از شخصیت عمومی جدا شد؛ سیاست صداقت، شایعه/گمانه‌زنی مشروط، حریم خصوصی، محتوای بزرگسالانه مجاز، ایمنی سایبری/نظامی و prompt-injection به prompt خصوصی اضافه شد.
+- **Files:** `src/private-mode/personality.js`, `src/queue/worker.js`, `tests/private-personality.test.js`.
+- **Compatibility:** پنج پروفایل و prompt عمومی بدون تغییر؛ تنظیمات خصوصی موجود همچنان منبع tone هستند.
+- **Limits:** Research Mode در این فاز موتور وب‌گردی نیست و مدل نباید ادعای جست‌وجوی انجام‌نشده کند. محدودیت‌های Provider قابل دور زدن نیستند.
+- **Validation:** تست‌های جدید اضافه شدند؛ اجرای CI روی PR لازم است. این محیط امکان اجرای محلی تست Node/PostgreSQL پروژه را ندارد.
+- **Deploy:** NOT DEPLOYED — PR همچنان Draft و بدون merge باقی می‌ماند.
+
+
+## 2026-12-28 — ChatGPT — Private Mode فاز ۳ (حافظه خصوصی)
+
+- **Status:** IMPLEMENTED ON FEATURE BRANCH; awaiting CI and review
+- **Scope:** خواندن حافظه بلندمدت، خلاصه گفتگو و تاریخچه خصوصی اکنون با همان grant معتبر و advisory shared lock بررسی می‌شود؛ لغو دسترسی بین enqueue و خواندن context مانع خواندن داده خصوصی توسط job قدیمی می‌شود.
+- **Files:** `src/memory/repository.js`, `src/memory/context.js`, `src/queue/worker.js`, `src/bot/handlers.js`, `tests/integration.test.js`.
+- **Existing behavior retained:** حافظه خصوصی و عمومی همچنان scope جدا دارند؛ /remember، /memory، /forget و /clearhistory در محدوده پروفایل فعال عمل می‌کنند؛ لغو دسترسی داده‌ها را حذف نمی‌کند.
+- **Tests:** تست integration برای رد خواندن با grant نامعتبر/تهی و پذیرش grant معتبر اضافه شد. اجرای CI روی آخرین commit لازم است.
+- **Deploy:** NOT DEPLOYED — PR همچنان Draft و بدون merge باقی می‌ماند.
+
+## 2026-12-28 — ChatGPT — Private Mode فاز ۴ (Vision Engine، مرحله اول)
+
+- **Status:** IMPLEMENTED ON FEATURE BRANCH; awaiting CI and review
+- **Scope:** دریافت عکس‌های معمول Telegram در پی‌وی با Private Mode فعال؛ انتخاب نسخه باکیفیت عکس؛ صف‌کردن فقط شناسه فایل و فراداده؛ دانلود تصویر در Worker؛ ارسال متن و تصویر به Gemini با `inlineData`.
+- **Security:** قابلیت فقط در مسیر Private Mode و بعد از grant معتبر قابل استفاده است؛ مسیر گروه و پروفایل عمومی تغییر نکرده؛ حجم فایل به ۱۰ MiB محدود شده؛ محتوای تصویر یا URL دارای Bot Token در لاگ ثبت نمی‌شود؛ تصویر در دیتابیس/صف به‌صورت باینری ذخیره نمی‌شود.
+- **Files:** `src/bot/handlers.js`, `src/queue/worker.js`, `src/ai/providers/gemini.js`, `tests/core.test.js`.
+- **Validation:** تست واحد برای حفظ متن و inline image در بدنه Gemini اضافه شد؛ CI روی آخرین commit باید اجرا و تأیید شود.
+- **Limitations:** فعلاً Telegram photo messages؛ ارسال تصویر به‌صورت document، چندتصویری، OCR تخصصی/ساختاریافته و vision در گروه خارج از این مرحله‌اند. کیفیت و فرمت تصویر به نسخه‌ای که Telegram به‌عنوان photo ارائه می‌کند محدود است.
+- **Deploy:** NOT DEPLOYED — PR همچنان Draft؛ هیچ migration یا تغییر Production انجام نشده.

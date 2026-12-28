@@ -1,4 +1,5 @@
 import { pool } from './pool.js';
+import { ACCESS_LOCK_EXCLUSIVE } from '../private-mode/lock.js';
 
 export async function ensureUser(from) {
   const id = String(from.id);
@@ -51,6 +52,8 @@ export async function deleteUserData(userId) {
   const id = String(userId);
   const { withTransaction } = await import('./pool.js');
   await withTransaction(async (client) => {
+    // Lets in-flight private writes commit first, so they are deleted with the rest.
+    await client.query(ACCESS_LOCK_EXCLUSIVE);
     const reservations = await client.query(
       `SELECT id,bucket_day,scopes,tokens_reserved FROM quota_reservations
        WHERE user_id=$1 AND status='reserved' FOR UPDATE`, [id]
@@ -66,8 +69,8 @@ export async function deleteUserData(userId) {
         );
       }
     }
-    await client.query('DELETE FROM memories WHERE (scope_type=\'private\' AND scope_id=$1) OR owner_user_id=$2', [id, id]);
-    await client.query("DELETE FROM conversations WHERE scope_type='private' AND scope_id=$1", [id]);
+    await client.query('DELETE FROM memories WHERE (scope_type IN (\'private\',\'private_mode\') AND scope_id=$1) OR owner_user_id=$2', [id, id]);
+    await client.query("DELETE FROM conversations WHERE scope_type IN ('private','private_mode') AND scope_id=$1", [id]);
     const affectedGroups = await client.query("SELECT DISTINCT scope_id FROM conversations WHERE scope_type='group' AND user_id=$1", [id]);
     await client.query("DELETE FROM conversations WHERE scope_type='group' AND user_id=$1", [id]);
     for (const row of affectedGroups.rows) {
@@ -76,17 +79,19 @@ export async function deleteUserData(userId) {
       await client.query("DELETE FROM conversation_summaries WHERE scope_type='group' AND scope_id=$1", [row.scope_id]);
     }
     await client.query('UPDATE conversations SET user_id=NULL WHERE user_id=$1', [id]);
-    await client.query("DELETE FROM conversation_summaries WHERE scope_type='private' AND scope_id=$1", [id]);
+    await client.query("DELETE FROM conversation_summaries WHERE scope_type IN ('private','private_mode') AND scope_id=$1", [id]);
     await client.query("DELETE FROM api_credentials WHERE owner_type='user' AND owner_id=$1", [id]);
-    await client.query("DELETE FROM quota_policies WHERE (scope_type='user' AND scope_id=$1) OR (scope_type='member_group' AND scope_id LIKE '%:' || $1)", [id]);
-    await client.query("DELETE FROM quota_buckets WHERE (scope_type='user' AND scope_id=$1) OR (scope_type='member_group' AND scope_id LIKE '%:' || $1)", [id]);
-    await client.query("DELETE FROM quota_minute_buckets WHERE (scope_type='user' AND scope_id=$1) OR (scope_type='member_group' AND scope_id LIKE '%:' || $1)", [id]);
+    await client.query("DELETE FROM quota_policies WHERE (scope_type IN ('user','private_user') AND scope_id=$1) OR (scope_type='member_group' AND scope_id LIKE '%:' || $1)", [id]);
+    await client.query("DELETE FROM quota_buckets WHERE (scope_type IN ('user','private_user') AND scope_id=$1) OR (scope_type='member_group' AND scope_id LIKE '%:' || $1)", [id]);
+    await client.query("DELETE FROM quota_minute_buckets WHERE (scope_type IN ('user','private_user') AND scope_id=$1) OR (scope_type='member_group' AND scope_id LIKE '%:' || $1)", [id]);
     await client.query('DELETE FROM ai_usage WHERE user_id=$1', [id]);
     // Other people's usage rows stay, but must no longer point at this account.
     await client.query('UPDATE ai_usage SET key_owner_id=NULL WHERE key_owner_id=$1', [id]);
     await client.query('DELETE FROM user_quota_exemptions WHERE user_id=$1', [id]);
+    await client.query('DELETE FROM private_mode_users WHERE user_id=$1', [id]);
+    await client.query('DELETE FROM private_mode_settings WHERE user_id=$1', [id]);
     await client.query("DELETE FROM ad_delivery_counters WHERE scope_type='private' AND scope_id=$1", [id]);
-    await client.query("DELETE FROM jobs WHERE job_type='ai_reply' AND payload->>'userId'=$1", [id]);
+    await client.query("DELETE FROM jobs WHERE job_type IN ('ai_reply','ai_reply_private') AND payload->>'userId'=$1", [id]);
     await client.query('DELETE FROM broadcast_recipients WHERE chat_id=$1', [id]);
     await client.query('DELETE FROM group_members WHERE user_id=$1', [id]);
     await client.query('DELETE FROM broadcasts WHERE owner_id=$1', [id]);

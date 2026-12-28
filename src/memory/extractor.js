@@ -39,12 +39,12 @@ export function extractMemoryCandidate(text) {
   return null;
 }
 
-export async function extractExplicitPrivateMemory({ chat, userId, text }) {
+export async function extractExplicitPrivateMemory({ chat, userId, text, profile, grant }) {
   if (chat?.type !== 'private') return null;
   const candidate = extractMemoryCandidate(text);
   if (!candidate) return null;
   try {
-    const id = await saveMemory({ chat, userId, ...candidate });
+    const id = await saveMemory({ chat, userId, profile, grant, ...candidate });
     return { id, ...candidate };
   } catch (error) {
     // Keep diagnostics free of message contents and database error details.

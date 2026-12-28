@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { pool } from '../database/pool.js';
 import { env } from '../config/env.js';
 import { buildPersonalityPrompt } from '../personality/profiles.js';
+import { buildPrivatePersonalityPrompt } from '../private-mode/personality.js';
 import { buildConversationMessages } from '../memory/context.js';
 import { saveConversationTurn, saveLearnedMemories } from '../memory/repository.js';
 import { memoryLearningInstruction, parseLearnedReply } from '../memory/learned-facts.js';
@@ -12,9 +13,15 @@ import { HTML, esc } from '../bot/html.js';
 import { formatAiResponse } from '../bot/format-ai-response.js';
 import { checkTargetedSpam } from '../bot/targeted-spam.js';
 import { QUOTA_EXCEEDED, AI_UNAVAILABLE } from '../bot/texts.js';
-import { claimJob, completeJob, retryJob, enqueueJob, extendJobLock } from './repository.js';
+import { claimJob, completeJob, retryJob, enqueueJob, extendJobLock, PRIVATE_AI_JOB } from './repository.js';
 import { getUserSettings, getGroupSettings, isBlocked } from '../database/repository.js';
 import { getAiTokenCaps } from '../ai/token-caps.js';
+import { getPrivateChatAccess } from '../private-mode/service.js';
+import { getPrivateSettings } from '../private-mode/settings.js';
+
+// Errors raised around private content may quote it, so only a short code is ever logged or stored.
+const errorCode = (error) => (/^[A-Z0-9_]{1,40}$/i.test(String(error?.code || error?.error_code || ''))
+  ? String(error.code || error.error_code) : 'unknown');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let broadcastBusy = false;
@@ -103,12 +110,47 @@ async function ownerAiUnavailableNotice({ userId, chatType, error }) {
   ].join('\n');
 }
 
+const MAX_PRIVATE_IMAGE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_PRIVATE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
+
+async function downloadPrivateTelegramImage(bot, image) {
+  const fileId = String(image?.fileId || '');
+  if (!fileId || fileId.length > 512) throw Object.assign(new Error('Invalid image reference'), { code: 'INVALID_IMAGE' });
+  const file = await bot.api.getFile(fileId);
+  if (!file?.file_path || (file.file_size && file.file_size > MAX_PRIVATE_IMAGE_BYTES)) {
+    throw Object.assign(new Error('Image exceeds the private vision size limit'), { code: 'IMAGE_TOO_LARGE' });
+  }
+  const mimeType = ALLOWED_PRIVATE_IMAGE_TYPES.has(String(image.mimeType).toLowerCase()) ? String(image.mimeType).toLowerCase() : 'image/jpeg';
+  const url = `https://api.telegram.org/file/bot${env.botToken}/${file.file_path}`;
+  let response;
+  try {
+    response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  } catch {
+    throw Object.assign(new Error('Telegram image download failed'), { code: 'IMAGE_DOWNLOAD_FAILED' });
+  }
+  if (!response.ok) throw Object.assign(new Error('Telegram image download failed'), { code: 'IMAGE_DOWNLOAD_FAILED' });
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (!buffer.length || buffer.length > MAX_PRIVATE_IMAGE_BYTES) {
+    throw Object.assign(new Error('Image exceeds the private vision size limit'), { code: 'IMAGE_TOO_LARGE' });
+  }
+  return { mimeType, data: buffer.toString('base64') };
+}
+
 export async function processAiReply(bot, payload) {
   const { message, userId, chatId, chatType, messageText } = payload;
+  const isPrivateProfile = payload.profile === 'private';
+  const profile = isPrivateProfile ? 'private' : 'public';
+  // A private job runs only under the exact grant it was queued with, and is
+  // otherwise dropped. It is never re-run through the public profile.
+  const stillAllowed = async () => !isPrivateProfile || (
+    chatType === 'private' && String(chatId) === String(userId)
+    && Boolean(payload.grant) && (await getPrivateChatAccess(message?.chat, userId)) === payload.grant
+  );
+  if (!(await stillAllowed())) return;
   if ((await checkTargetedSpam({ chatId, userId, targeted: false })).action === 'silent') return;
   const mode = payload.mode === 'auto' && chatType !== 'private' ? 'auto' : 'direct';
   if (await isBlocked(userId)) return;
-  const userSettings = await getUserSettings(userId);
+  const userSettings = isPrivateProfile ? await getPrivateSettings(userId) : await getUserSettings(userId);
   const groupSettings = chatType === 'private' ? null : await getGroupSettings(chatId);
   if (chatType !== 'private' && mode === 'direct' && groupSettings?.mention_enabled === false) return;
   if (mode === 'auto' && !(await reserveAutoGroupAttempt(chatId))) return;
@@ -116,24 +158,48 @@ export async function processAiReply(bot, payload) {
   const tone = chatType === 'private'
     ? { profile: userSettings.tone_profile, intensity: userSettings.tone_intensity }
     : { profile: groupSettings.tone_profile, intensity: groupSettings.tone_intensity };
-  const personality = buildPersonalityPrompt({ ...tone, displayName: 'Alfredo' });
+  const personality = isPrivateProfile
+    ? buildPrivatePersonalityPrompt({ ...tone, displayName: 'Alfredo' })
+    : buildPersonalityPrompt({ ...tone, displayName: 'Alfredo' });
   const memoryEnabled = chatType === 'private' || groupSettings?.memory_enabled !== false;
-  const messages = await buildConversationMessages({ chat: message.chat, userId, userText: messageText, personality, memoryEnabled });
+  const messages = await buildConversationMessages({ chat: message.chat, userId, userText: messageText, personality, memoryEnabled, profile, grant: payload.grant });
   if (chatType === 'private') messages.splice(1, 0, { role: 'system', content: memoryLearningInstruction() });
+  if (isPrivateProfile && payload.image) {
+    let image;
+    try {
+      image = await downloadPrivateTelegramImage(bot, payload.image);
+    } catch (error) {
+      if (await stillAllowed()) {
+        const notice = error?.code === 'IMAGE_TOO_LARGE'
+          ? 'حجم تصویر بیشتر از سقف ۱۰ مگابایت است. لطفاً تصویر کوچک‌تری بفرست.'
+          : 'فعلاً نتونستم تصویر رو دریافت کنم. یک‌بار دیگه ارسالش کن.';
+        await bot.api.sendMessage(chatId, notice, {
+          reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true }
+        }).catch(() => {});
+      }
+      return;
+    }
+    const userMessage = messages.at(-1);
+    userMessage.content = [
+      ...(String(userMessage.content || '').trim() ? [{ text: String(userMessage.content).slice(0, 5000) }] : [{ text: 'لطفاً تصویر پیوست‌شده را با دقت تحلیل کن.' }]),
+      { type: 'image', mimeType: image.mimeType, data: image.data }
+    ];
+  }
   const tokenCaps = await getAiTokenCaps();
   const maxOutputTokens = chatType === 'private' ? tokenCaps.private : (mode === 'auto' ? Math.min(tokenCaps.group, 128) : tokenCaps.group);
   // Match Stage 35's Gemini-only group limits; private chats and hosted providers keep their existing caps.
   const geminiMaxOutputTokens = chatType === 'private' ? null : (mode === 'auto' ? 128 : 450);
   if (mode === 'auto') messages.push({ role: 'system', content: 'این پیام بدون منشن یا خطاب مستقیم رسیده است. فقط اگر واقعاً نکته مفید، شوخی طبیعی یا پاسخ اجتماعی مناسبی داری جواب بده؛ اگر سکوت بهتر است، دقیقاً فقط [[NO_REPLY]] برگردان و هیچ متن دیگری ننویس.' });
 
+  if (!(await stillAllowed())) return;
   let reservation;
   try {
     reservation = await reserveQuota({
-      userId, chatId, chatType,
+      userId, chatId, chatType, profile,
       userOverride: userSettings.daily_limit_override,
       groupOverride: groupSettings?.daily_limit_override,
       memberGroupOverride: groupSettings?.member_daily_limit_override,
-      estimatedTokens: Math.ceil(messages.reduce((n, item) => n + String(item.content || '').length, 0) / 4) + Math.max(maxOutputTokens, geminiMaxOutputTokens || 0)
+      estimatedTokens: Math.ceil(messages.reduce((n, item) => n + (typeof item.content === 'string' ? item.content.length : JSON.stringify(item.content).length), 0) / 4) + (payload.image ? 1024 : 0) + Math.max(maxOutputTokens, geminiMaxOutputTokens || 0)
     });
   } catch (error) {
     if (error.code === 'QUOTA_EXCEEDED') {
@@ -145,10 +211,17 @@ export async function processAiReply(bot, payload) {
 
   let result;
   try {
-    result = await generateCompletion({ userId, chatId, chatType, messages, maxOutputTokens, geminiMaxOutputTokens });
+    // Private content goes only to Gemini, and never through another user's shared key.
+    result = await generateCompletion({
+      userId, chatId, chatType, messages, maxOutputTokens, geminiMaxOutputTokens,
+      ...(isPrivateProfile ? { allowShared: false, allowHosted: false, beforeAttempt: stillAllowed } : {})
+    });
   } catch (error) {
     await finishQuota(reservation, { commit: false }).catch(() => {});
-    console.error('[ai] provider chain exhausted', { userId, chatId, details: error.details || error.message });
+    if (!(await stillAllowed())) return;
+    console.error('[ai] provider chain exhausted', isPrivateProfile
+      ? { profile, code: errorCode(error) }
+      : { userId, chatId, details: error.details || error.message });
     const failureNotice = await ownerAiUnavailableNotice({ userId, chatType, error });
     await bot.api.sendMessage(chatId, failureNotice, {
       ...HTML,
@@ -159,7 +232,7 @@ export async function processAiReply(bot, payload) {
 
   // A user may delete their account or be blocked while a provider call is in
   // flight. Re-check before sending or persisting any result.
-  if (await isBlocked(userId)) {
+  if (await isBlocked(userId) || !(await stillAllowed())) {
     await finishQuota(reservation, { commit: false }).catch(() => {});
     return;
   }
@@ -170,7 +243,7 @@ export async function processAiReply(bot, payload) {
   if (chatType === 'private') {
     const learned = parseLearnedReply(result.answer);
     result.answer = learned.answer || 'ببخشید، نتونستم پاسخ رو درست آماده کنم. دوباره امتحان کن.';
-    await saveLearnedMemories({ chat: message.chat, userId, userText: messageText, updates: learned.updates })
+    await saveLearnedMemories({ chat: message.chat, userId, userText: messageText, updates: learned.updates, profile, grant: payload.grant })
       .catch((error) => console.error('[memory] model-proposed save failed', String(error?.code || 'unknown').slice(0, 32)));
   }
   if (mode === 'auto' && String(result.answer || '').trim() === '[[NO_REPLY]]') return;
@@ -181,13 +254,14 @@ export async function processAiReply(bot, payload) {
   try {
     const chunks = formatAiResponse(result.answer);
     for (const [index, chunk] of chunks.entries()) {
+      if (!(await stillAllowed())) return;
       await bot.api.sendMessage(chatId, chunk, {
         ...HTML,
         ...(index === 0 ? { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } } : {})
       });
     }
   } catch (error) {
-    console.error('[telegram] AI answer delivery failed after successful generation', error);
+    console.error('[telegram] AI answer delivery failed after successful generation', isPrivateProfile ? errorCode(error) : error);
     return;
   }
 
@@ -196,9 +270,12 @@ export async function processAiReply(bot, payload) {
       .catch((error) => console.error('[ai] could not save spontaneous reply fingerprint', error.message));
   }
   if (memoryEnabled) {
-    await saveConversationTurn(message.chat, userId, messageText, result.answer)
-      .catch((error) => console.error('[memory] conversation turn could not be saved', error.message));
+    await saveConversationTurn(message.chat, userId, messageText, result.answer, profile, payload.grant)
+      .catch((error) => console.error('[memory] conversation turn could not be saved', isPrivateProfile ? errorCode(error) : error.message));
   }
+
+  // Ad counters belong to the public profile; the private profile carries no ads.
+  if (isPrivateProfile) return;
 
   try {
     const ad = await maybeGetAd({
@@ -319,12 +396,15 @@ async function processOne(bot) {
   if (isBroadcast) broadcastBusy = true;
   try {
     if (job.job_type === 'ai_reply') await processAiReply(bot, job.payload);
+    else if (job.job_type === PRIVATE_AI_JOB) await processAiReply(bot, { ...job.payload, profile: 'private' });
     else if (isBroadcast) await processBroadcastBatch(bot, job.payload);
     else throw new Error(`Unknown job type: ${job.job_type}`);
     await completeJob(job.id);
   } catch (error) {
-    console.error(`[queue] job ${job.id} (${job.job_type}) failed`, error);
-    await retryJob(job.id, error, Math.min(60, 2 ** Math.min(job.attempts, 5)));
+    const privateJob = job.job_type === PRIVATE_AI_JOB;
+    const safeError = privateJob ? new Error(errorCode(error)) : error;
+    console.error(`[queue] job ${job.id} (${job.job_type}) failed`, privateJob ? safeError.message : error);
+    await retryJob(job.id, safeError, Math.min(60, 2 ** Math.min(job.attempts, 5)));
   } finally {
     clearInterval(lockTimer);
     if (isBroadcast) broadcastBusy = false;

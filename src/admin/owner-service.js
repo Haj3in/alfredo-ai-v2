@@ -79,11 +79,11 @@ export async function setAdCampaign({ title, body, url, enabled, frequency }) {
 }
 
 export async function setQuotaPolicy({ scopeType, scopeId, dailyRequests, dailyTokens = 0, perMinute = 0, timezone = 'Asia/Tehran' }) {
-  const valid = ['global', 'user', 'group', 'member_group'];
+  const valid = ['global', 'user', 'group', 'member_group', 'private_user', 'private_global'];
   if (!valid.includes(scopeType)) throw new Error('Invalid quota scope');
   if (!Number.isInteger(Number(dailyRequests)) || Number(dailyRequests) < 0 || Number(dailyRequests) > 100000000) throw new Error('سهمیه درخواست باید عدد صحیح بین صفر تا ۱۰۰ میلیون باشد.');
   if (!Number.isInteger(Number(dailyTokens)) || Number(dailyTokens) < 0 || Number(dailyTokens) > 9000000000000000 || !Number.isInteger(Number(perMinute)) || Number(perMinute) < 0 || Number(perMinute) > 100000) throw new Error('سقف توکن و RPM باید عدد صحیح نامنفی و در محدوده مجاز باشند.');
-  if (scopeType === 'global' && String(scopeId) !== 'platform') throw new Error('شناسه سهمیه سراسری باید platform باشد.');
+  if (['global', 'private_global'].includes(scopeType) && String(scopeId) !== 'platform') throw new Error('شناسه سهمیه سراسری باید platform باشد.');
   const limit = Number(dailyRequests);
   await pool.query(
     `INSERT INTO quota_policies(scope_type,scope_id,daily_requests,daily_tokens,per_minute,timezone)
