@@ -169,6 +169,17 @@ test('Gemini native model listing follows every page and keeps API keys out of U
   assert.deepEqual(models.map((model) => model.baseModelId), ['gemini-4-carbon', 'gemini-4-neon']);
 });
 
+test('Gemini request body preserves private inline image data alongside caption text', () => {
+  const body = buildGeminiRequestBody([
+    { role: 'system', content: 'Analyze images carefully.' },
+    { role: 'user', content: [{ text: 'What is in this screenshot?' }, { type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' }] }
+  ]);
+  assert.deepEqual(body.contents, [{
+    role: 'user',
+    parts: [{ text: 'What is in this screenshot?' }, { inlineData: { mimeType: 'image/png', data: 'aGVsbG8=' } }]
+  }]);
+});
+
 test('Gemini request body combines system instructions and preserves conversational roles', () => {
   const body = buildGeminiRequestBody([
     { role: 'system', content: 'Persona' },
