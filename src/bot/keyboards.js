@@ -49,6 +49,18 @@ export function groupSettingsKeyboard(settings) {
   ] };
 }
 
+export function ownerModerationKeyboard(settings) {
+  const state = (enabled) => enabled ? 'روشن' : 'خاموش';
+  return { inline_keyboard: [
+    [{ text: `🛡 کل سیستم: ${state(settings.systemEnabled)}`, callback_data: 'owner:moderation:toggle:system' }],
+    [{ text: `🤬 تشخیص توهین: ${state(settings.targetedInsultsEnabled)}`, callback_data: 'owner:moderation:toggle:insults' }],
+    [{ text: `🔁 پیام تکراری: ${state(settings.repeatSpamEnabled)}`, callback_data: 'owner:moderation:toggle:repeat' }],
+    [{ text: `⚠️ ارسال اخطار: ${state(settings.warningsEnabled)}`, callback_data: 'owner:moderation:toggle:warnings' }],
+    [{ text: `🔇 سکوت خودکار: ${state(settings.automaticMutesEnabled)}`, callback_data: 'owner:moderation:toggle:mutes' }],
+    [{ text: '⬅️ برگشت به پنل مالک', callback_data: 'owner:menu' }]
+  ] };
+}
+
 export function ownerKeyboard() {
   return { inline_keyboard: [
     [{ text: '📊 وضعیت', callback_data: 'owner:dashboard' }, { text: '📈 مصرف AI', callback_data: 'owner:usage' }],
@@ -57,6 +69,7 @@ export function ownerKeyboard() {
     [{ text: '👥 کاربران', callback_data: 'owner:users' }, { text: '💳 فروش اشتراک', callback_data: 'owner:subscriptions' }],
     [{ text: '💰 تبلیغات', callback_data: 'owner:ads' }, { text: '📣 همگانی', callback_data: 'owner:broadcast' }],
     [{ text: '🔒 قفل کانال', callback_data: 'owner:channel' }, { text: '⚙️ سیستم', callback_data: 'owner:settings' }],
+    [{ text: '🛡 ضداسپم و رفتار', callback_data: 'owner:moderation' }],
     [{ text: '🧠 مدل هوش مصنوعی', callback_data: 'owner:models' }],
     [{ text: '🧮 سقف توکن پاسخ‌ها', callback_data: 'owner:tokencap:menu' }]
   ] };
