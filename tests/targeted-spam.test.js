@@ -98,3 +98,21 @@ test('turning off warnings and automatic mutes prevents both actions', () => {
   assert.equal(result.action, 'allow');
   assert.equal(result.state.muted_until, null);
 });
+
+test('disabling automatic mutes also bypasses an already stored mute window', () => {
+  const start = Date.parse('2026-12-28T13:00:00Z');
+  const previous = {
+    window_started_at: new Date(start),
+    targeted_count: 2,
+    warned: false,
+    mute_level: 1,
+    last_mute_at: new Date(start - 1000),
+    muted_until: new Date(start + 120_000)
+  };
+  const result = advanceTargetedState(previous, true, new Date(start + 1000), {
+    autoMuteEnabled: false,
+    warningsEnabled: false
+  });
+  assert.equal(result.action, 'allow');
+  assert.equal(result.state.muted_until, null);
+});
