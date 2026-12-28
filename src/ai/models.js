@@ -101,8 +101,7 @@ export function resolveGeminiModelCandidates({ credentialModel = null, preferred
     preferredModel,
     ...(Array.isArray(fallbackModels) ? fallbackModels : []),
     credentialModel,
-    defaultModel,
-    'gemini-3.5-flash-lite'
+    defaultModel
   ];
   return [...new Set(values.map(normalizeGeminiModelId).filter(Boolean))];
 }
