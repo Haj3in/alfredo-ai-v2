@@ -15,7 +15,7 @@ test('the private profile has its own scope and exists only in private chats', (
 
 test('private mode commands are listed for the owner only', () => {
   const isPrivateModeCommand = ({ command }) => command.startsWith('private');
-  assert.equal(OWNER_COMMANDS.filter(isPrivateModeCommand).length, 5);
+  assert.equal(OWNER_COMMANDS.filter(isPrivateModeCommand).length, 6);
   assert.deepEqual([...PUBLIC_COMMANDS, ...GROUP_COMMANDS].filter(isPrivateModeCommand), []);
   assert.doesNotMatch(HELP, /private/i);
 });

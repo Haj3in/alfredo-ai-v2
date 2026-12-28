@@ -24,6 +24,12 @@ const errorCode = (error) => (/^[A-Z0-9_]{1,40}$/i.test(String(error?.code || er
   ? String(error.code || error.error_code) : 'unknown');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Search is opt-in per request; ordinary private chat does not trigger web grounding.
+function requestsWebResearch(text) {
+  const value = String(text || '').toLowerCase();
+  return /(?:جست.?وجو|سرچ|تحقیق|بررس(?:ی|ش) کن|منابع(?: معتبر)?|آخرین (?:خبر|وضعیت|اطلاعات)|جدیدترین|امروز|همین الان|اخیراً|خبرهای|fact.?check|research|search the web|look up|latest (?:news|updates)|sources?)/i.test(value);
+}
 let broadcastBusy = false;
 
 async function reserveAutoGroupAttempt(chatId) {
@@ -214,7 +220,7 @@ export async function processAiReply(bot, payload) {
     // Private content goes only to Gemini, and never through another user's shared key.
     result = await generateCompletion({
       userId, chatId, chatType, messages, maxOutputTokens, geminiMaxOutputTokens,
-      ...(isPrivateProfile ? { allowShared: false, allowHosted: false, beforeAttempt: stillAllowed } : {})
+      ...(isPrivateProfile ? { allowShared: false, allowHosted: false, beforeAttempt: stillAllowed, preferredModel: userSettings.preferred_ai_model || null, fallbackModels: userSettings.fallback_ai_models || [], enableGoogleSearch: requestsWebResearch(messageText) } : {})
     });
   } catch (error) {
     await finishQuota(reservation, { commit: false }).catch(() => {});

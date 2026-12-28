@@ -6,7 +6,7 @@ import { listSharedCandidates, reserveSharedUse } from './shared-pool.js';
 import { requestGemini } from './providers/gemini.js';
 import { requestOpenRouter, requestManageIt } from './providers/openrouter.js';
 import { getPlatformAiSettings } from './model-settings.js';
-import { modelIsListedForCredential, resolveGeminiModel } from './models.js';
+import { modelIsListedForCredential, resolveGeminiModelCandidates } from './models.js';
 
 async function logUsage({ requestId, userId, chatId, provider = 'gemini', model, credential = null, source, result, status, errorCode }) {
   const keyOwnerId = credential?.owner_type === 'user' ? credential.owner_id : null;
@@ -23,7 +23,7 @@ async function logUsage({ requestId, userId, chatId, provider = 'gemini', model,
  * first. If the selected hosted provider fails, the platform Gemini pool and
  * the explicitly shared Gemini pool remain available as fallbacks.
  */
-export async function generateCompletion({ userId, chatId, chatType, messages, preferredModel = null, maxOutputTokens = env.aiMaxOutputTokens, geminiMaxOutputTokens = null, allowShared = true, allowHosted = true, beforeAttempt = null }, { send = requestGemini } = {}) {
+export async function generateCompletion({ userId, chatId, chatType, messages, preferredModel = null, maxOutputTokens = env.aiMaxOutputTokens, geminiMaxOutputTokens = null, allowShared = true, allowHosted = true, beforeAttempt = null, enableGoogleSearch = false, fallbackModels = [] }, { send = requestGemini } = {}) {
   const requestId = randomUUID();
   const errors = [];
   const isPrivate = chatType === 'private';
@@ -51,44 +51,49 @@ export async function generateCompletion({ userId, chatId, chatType, messages, p
 
   async function attemptGeminiCredential(credential, source) {
     if (credential.project_ref && cooledProjects.has(credential.project_ref)) return null;
-    const model = resolveGeminiModel({
+    const models = resolveGeminiModelCandidates({
       credentialModel: credential.model,
       preferredModel,
+      fallbackModels,
       defaultModel: platformGeminiModel
     });
-    if (source === 'system' && modelCatalog && !modelIsListedForCredential(modelCatalog, credential.id, model)) {
-      skippedSystemCredentials += 1;
-      return null;
-    }
+    const apiKey = revealCredential(credential, env.encryptionKey);
+    if (tried.has(apiKey)) return null;
+    tried.add(apiKey);
+    if (source === 'shared' && !(await reserveSharedUse(credential.id))) return null;
 
-    await assertStillAllowed();
-    let result;
-    try {
-      const apiKey = revealCredential(credential, env.encryptionKey);
-      if (tried.has(apiKey)) return null;
-      tried.add(apiKey);
-      if (source === 'shared' && !(await reserveSharedUse(credential.id))) return null;
-      result = await send({
-        apiKey,
-        model,
-        messages,
-        timeoutMs: env.aiRequestTimeoutMs,
-        maxTokens: geminiMaxOutputTokens ?? maxOutputTokens
-      });
-    } catch (error) {
-      errors.push(`${source} Gemini credential ${credential.id}: ${error.message}`);
-      await markCredentialFailure(credential, error).catch((failure) => console.error('[ai] could not update key state', failure.message));
-      await logUsage({
-        requestId, userId, chatId, provider: 'gemini', model, credential, source,
-        status: 'failed', errorCode: error.status ? String(error.status) : error.code
-      });
-      if (error.status === 429 && credential.project_ref) cooledProjects.add(credential.project_ref);
-      return null;
+    for (const model of models) {
+      if (source === 'system' && modelCatalog && !modelIsListedForCredential(modelCatalog, credential.id, model)) {
+        skippedSystemCredentials += 1;
+        continue;
+      }
+      await assertStillAllowed();
+      try {
+        const result = await send({
+          apiKey,
+          model,
+          messages,
+          timeoutMs: env.aiRequestTimeoutMs,
+          maxTokens: geminiMaxOutputTokens ?? maxOutputTokens,
+          enableGoogleSearch
+        });
+        await markCredentialSuccess(credential.id).catch((error) => console.error('[ai] could not mark key success', error.message));
+        await logUsage({ requestId, userId, chatId, provider: 'gemini', model: result.model, credential, source, result, status: 'success' });
+        return { ...result, provider: 'gemini', credentialId: credential.id, requestId };
+      } catch (error) {
+        errors.push(`${source} Gemini credential ${credential.id} model ${model}: ${error.message}`);
+        await markCredentialFailure(credential, error).catch((failure) => console.error('[ai] could not update key state', failure.message));
+        await logUsage({
+          requestId, userId, chatId, provider: 'gemini', model, credential, source,
+          status: 'failed', errorCode: error.status ? String(error.status) : error.code
+        });
+        if (error.status === 429 && credential.project_ref) {
+          cooledProjects.add(credential.project_ref);
+          break;
+        }
+      }
     }
-
-    await markCredentialSuccess(credential.id).catch((error) => console.error('[ai] could not mark key success', error.message));
-    await logUsage({ requestId, userId, chatId, provider: 'gemini', model: result.model, credential, source, result, status: 'success' });
-    return { ...result, provider: 'gemini', credentialId: credential.id, requestId };
+    return null;
   }
 
   async function attemptPlatformProvider(provider) {
