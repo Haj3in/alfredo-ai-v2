@@ -1,6 +1,6 @@
 import { getMemoryContext } from './repository.js';
 
-export async function buildConversationMessages({ chat, userId, userText, personality, memoryEnabled = true, profile }) {
+export async function buildConversationMessages({ chat, userId, userText, personality, memoryEnabled = true, profile, grant }) {
   const memory = memoryEnabled
     ? await getMemoryContext(chat, userId, profile)
     : { scope: { type: chat.type === 'private' ? 'private' : 'group' }, summary: '', turns: [], memories: '', privateMemoryOnly: chat.type === 'private' };
