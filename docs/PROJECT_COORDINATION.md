@@ -1096,3 +1096,15 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Deploy:** NOT DEPLOYED
 - **Next:** بازبینی PR، Backup، سپس merge؛ تست زنده با دو حساب. اگر محیط آزمایشی migration قبلی 007 را اجرا کرده، باید از نو ساخته شود.
 - **Local sync:** `git pull` روی همین شاخه.
+
+
+## 2026-12-28T09:16:53+02:00 — Claude — رفع race بین revoke و نوشتن داده خصوصی
+
+- **Status:** APPLIED ON BRANCH; awaiting review/merge
+- **Commit/Branch:** `feat/private-mode-foundation`، PR #19
+- **Files:** `src/private-mode/{lock,service,settings}.js`، `src/memory/{repository,extractor}.js`، `src/queue/worker.js`، `src/bot/handlers.js`، `src/database/repository.js`، `tests/integration.test.js`، `docs/ARCHITECTURE_FA.md`
+- **Change:** بررسی grant و نوشتن خصوصی در یک transaction زیر advisory lock؛ تغییر دسترسی و حذف حساب همان قفل را انحصاری می‌گیرند. یافته بازبینی ChatGPT؛ همان مشکل در `/remember`، تنظیم لحن، `/forget` و `/clearhistory` هم رفع شد. بدون تغییر schema یا provider routing.
+- **Tests:** `npm run check` محلی، Node 22 و PostgreSQL 16: 113/113 PASS. بدون قفل یا بدون بررسی داخل transaction، تست‌های جدید FAIL می‌شوند. ۱۵ اجرای تکراری `node --test` بدون شکست.
+- **Deploy:** NOT DEPLOYED
+- **Next:** بازبینی مجدد. خارج از تضمین این تغییر: پیام در حال ارسال به Telegram یا Provider، و متن job که ممکن است هم‌زمان با revoke صف شود (اجرا نمی‌شود و با claim پاک می‌شود).
+- **Local sync:** `git pull` روی همین شاخه.

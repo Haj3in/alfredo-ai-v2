@@ -697,6 +697,143 @@ test('PostgreSQL integration', { skip }, async (t) => {
     assert.doesNotMatch(inspect(logged, { depth: 8 }), /TOPSECRETTEXT/);
   });
 
+  // ---- revocation racing private writes ----
+  const blockers = new Set();
+  const block = async (sql) => {
+    const client = await pool.connect();
+    await client.query(`BEGIN; ${sql}`);
+    const release = async () => { if (blockers.delete(release)) { await client.query('COMMIT'); client.release(); } };
+    blockers.add(release);
+    return release;
+  };
+  const until = async (sql) => {
+    for (let i = 0; i < 200; i += 1) {
+      if ((await q(sql))[0].n > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    // Let everything go, so one failure cannot hang the rest of the run.
+    for (const release of [...blockers]) await release();
+    throw new Error(`never happened: ${sql}`);
+  };
+  const writerIsWaiting = () => until("SELECT count(*)::int AS n FROM pg_locks WHERE locktype='advisory' AND classid=7007 AND mode='ShareLock' AND NOT granted");
+  // Starts a revocation and freezes it before it commits: it owns the access lock,
+  // while plain reads (every pre-write check) still see the old, allowed state.
+  const freeze = async (revoke) => {
+    const unblock = await block('LOCK TABLE private_mode_state, private_mode_users IN EXCLUSIVE MODE');
+    const done = revoke();
+    await until("SELECT count(*)::int AS n FROM pg_locks WHERE locktype='relation' AND NOT granted");
+    return async () => { await unblock(); await done; };
+  };
+  const revocations = () => ({
+    off: () => privateMode.setPrivateMode({ actorId, enabled: false }),
+    disabled: () => privateMode.setPrivateUserEnabled({ actorId, userId: TRUSTED, enabled: false }),
+    removed: () => privateMode.removePrivateUser({ actorId, userId: TRUSTED }),
+    deleted: () => deleteUserData(TRUSTED)
+  });
+  const privateRows = async () => ({
+    memories: await count("memories WHERE scope_type='private_mode'"),
+    conversations: await count("conversations WHERE scope_type='private_mode'"),
+    settings: await count('private_mode_settings')
+  });
+  const nothing = { memories: 0, conversations: 0, settings: 0 };
+  const FACT = 'کتابی درباره نجوم می‌نویسم';
+  const learnedAnswer = JSON.stringify({ reply: 'ok', memory_updates: [{ category: 'project', evidence: FACT }] });
+
+  await t.test('a revocation committing between the access check and a private write wins', async (t) => {
+    // Each path passes its access check, then reaches its write while the revocation is in flight.
+    const paths = {
+      'automatic capture': () => say(TRUSTED, 'من تریدرم'),
+      '/remember': () => say(TRUSTED, '/remember PRIVATEMEMO'),
+      tone: () => press(TRUSTED, 'user:tone:casual')
+    };
+    for (const [kind, revoke] of Object.entries(revocations())) {
+      for (const [path, start] of Object.entries(paths)) {
+        await privateFixture();
+        await allow();
+        const release = await freeze(revoke);
+        const writing = start();
+        await writerIsWaiting();
+        await release();
+        await writing;
+        assert.deepEqual(await privateRows(), nothing, `${kind} / ${path}`);
+        assert.equal(await count('memories'), 0, `${kind} / ${path}: no public fallback`);
+      }
+
+      for (const path of ['learned memory', 'history']) {
+        await privateFixture();
+        await allow();
+        const payload = await queued(TRUSTED, `${FACT}. soal`);
+        assert.deepEqual(await privateRows(), nothing);
+        let release;
+        const start = async () => { release = await freeze(revoke); };
+        const bot = { api: { sendMessage: async () => { if (path === 'history') await start(); return {}; } } };
+        const fake = t.mock.method(globalThis, 'fetch', async () => {
+          if (path === 'learned memory') await start();
+          return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: path === 'history' ? 'ok' : learnedAnswer }] } }] }), { status: 200 });
+        });
+        const running = processAiReply(bot, payload);
+        // Deleting an account locks its quota reservation, so there the worker
+        // already queues behind the deletion while settling quota.
+        if (kind === 'deleted' && path === 'learned memory') {
+          await until("SELECT count(*)::int AS n FROM pg_locks WHERE locktype='transactionid' AND NOT granted");
+        } else await writerIsWaiting();
+        await release();
+        await running;
+        fake.mock.restore();
+        assert.deepEqual(await privateRows(), nothing, `${kind} / ${path}`);
+        assert.equal(await count('conversations'), 0, `${kind} / ${path}: no public fallback`);
+      }
+    }
+  });
+
+  await t.test('a revocation waits for a private write already in progress and keeps its data', async () => {
+    for (const [kind, revoke] of Object.entries(revocations())) {
+      await privateFixture();
+      await allow();
+      // Holds the writer inside its transaction, after its access check.
+      const unblock = await block('LOCK TABLE memories IN EXCLUSIVE MODE');
+      const writing = say(TRUSTED, '/remember PRIVATEMEMO');
+      await until("SELECT count(*)::int AS n FROM pg_locks WHERE relation='memories'::regclass AND NOT granted");
+      let finished = false;
+      const revoking = revoke().then(() => { finished = true; });
+      await until("SELECT count(*)::int AS n FROM pg_locks WHERE locktype='advisory' AND classid=7007 AND mode='ExclusiveLock' AND NOT granted");
+      assert.equal(finished, false, kind);
+      await unblock();
+      await Promise.all([writing, revoking]);
+      // Revoking keeps what was written before it; deleting the account removes it too.
+      assert.equal((await privateRows()).memories, kind === 'deleted' ? 0 : 1, kind);
+    }
+  });
+
+  await t.test('forget and clearhistory revoked mid-command delete nothing', async () => {
+    for (const command of ['/forget', '/clearhistory']) {
+      await privateFixture();
+      await allow();
+      await say(TRUSTED, '/remember PRIVATEMEMO');
+      await work(t, await queued(TRUSTED, 'soal'));
+      const before = await privateRows();
+      const release = await freeze(() => privateMode.setPrivateMode({ actorId, enabled: false }));
+      const running = say(TRUSTED, command);
+      await writerIsWaiting();
+      await release();
+      assert.match(await running, /انجام نشد/);
+      assert.deepEqual(await privateRows(), before, command);
+    }
+  });
+
+  await t.test('a job that was running across revoke and re-grant writes nothing', async (t) => {
+    for (const [kind, revoke] of Object.entries(revocations())) {
+      await privateFixture();
+      await allow();
+      const payload = await queued(TRUSTED, `${FACT}. soal`);
+      const regrant = async () => { await revoke(); await user(TRUSTED); await allow(); };
+      const late = await work(t, payload, { answer: learnedAnswer, during: regrant });
+      assert.deepEqual(late.sent, [], kind);
+      assert.deepEqual(await privateRows(), nothing, kind);
+      await assert.rejects(privateMode.withPrivateGrant(TRUSTED, payload.grant, () => assert.fail('old grant ran')), { code: 'PRIVATE_ACCESS_REVOKED' });
+    }
+  });
+
   await t.test('the documented rollback removes 007 and it can be applied again', async () => {
     await privateFixture();
     await allow();

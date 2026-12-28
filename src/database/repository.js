@@ -1,4 +1,5 @@
 import { pool } from './pool.js';
+import { ACCESS_LOCK_EXCLUSIVE } from '../private-mode/lock.js';
 
 export async function ensureUser(from) {
   const id = String(from.id);
@@ -51,6 +52,8 @@ export async function deleteUserData(userId) {
   const id = String(userId);
   const { withTransaction } = await import('./pool.js');
   await withTransaction(async (client) => {
+    // Lets in-flight private writes commit first, so they are deleted with the rest.
+    await client.query(ACCESS_LOCK_EXCLUSIVE);
     const reservations = await client.query(
       `SELECT id,bucket_day,scopes,tokens_reserved FROM quota_reservations
        WHERE user_id=$1 AND status='reserved' FOR UPDATE`, [id]

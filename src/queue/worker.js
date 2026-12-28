@@ -193,7 +193,7 @@ export async function processAiReply(bot, payload) {
   if (chatType === 'private') {
     const learned = parseLearnedReply(result.answer);
     result.answer = learned.answer || 'ببخشید، نتونستم پاسخ رو درست آماده کنم. دوباره امتحان کن.';
-    await saveLearnedMemories({ chat: message.chat, userId, userText: messageText, updates: learned.updates, profile })
+    await saveLearnedMemories({ chat: message.chat, userId, userText: messageText, updates: learned.updates, profile, grant: payload.grant })
       .catch((error) => console.error('[memory] model-proposed save failed', String(error?.code || 'unknown').slice(0, 32)));
   }
   if (mode === 'auto' && String(result.answer || '').trim() === '[[NO_REPLY]]') return;
@@ -220,7 +220,7 @@ export async function processAiReply(bot, payload) {
       .catch((error) => console.error('[ai] could not save spontaneous reply fingerprint', error.message));
   }
   if (memoryEnabled) {
-    await saveConversationTurn(message.chat, userId, messageText, result.answer, profile)
+    await saveConversationTurn(message.chat, userId, messageText, result.answer, profile, payload.grant)
       .catch((error) => console.error('[memory] conversation turn could not be saved', isPrivateProfile ? errorCode(error) : error.message));
   }
 
