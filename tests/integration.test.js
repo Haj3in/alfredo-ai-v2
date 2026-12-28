@@ -373,6 +373,21 @@ test('PostgreSQL integration', { skip }, async (t) => {
     assert.equal((await listMemories(chatOf(700091), 700091)).some(row => row.content === 'من تریدرم'), false);
   });
 
+  await t.test('model-proposed memories persist only for the current private user', async () => {
+    const { saveLearnedMemories, listMemories } = await import('../src/memory/repository.js');
+    const chat = { type: 'private', id: 700093 };
+    const userText = 'من مترجمم و دارم روی یک کتاب کار می‌کنم';
+    const updates = [
+      { category: 'context', evidence: 'من مترجمم' },
+      { category: 'project', evidence: 'دارم روی یک کتاب کار می‌کنم' }
+    ];
+    assert.equal(await saveLearnedMemories({ chat, userId: 700093, userText, updates }), 2);
+    assert.equal(await saveLearnedMemories({ chat, userId: 700093, userText, updates }), 0);
+    assert.equal(await saveLearnedMemories({ chat: { type: 'supergroup', id: -100700093 }, userId: 700093, userText, updates }), 0);
+    assert.equal((await listMemories(chat, 700093)).length, 2);
+    assert.equal((await listMemories({ type: 'supergroup', id: -100700093 }, 700093)).length, 0);
+  });
+
   await t.test('failed automatic memory saves never confirm or expose message contents in diagnostics', async (t) => {
     const { extractExplicitPrivateMemory } = await import('../src/memory/extractor.js');
     const errors = t.mock.method(console, 'error', () => {});
