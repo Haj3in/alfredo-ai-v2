@@ -10,13 +10,13 @@ import { storeCredential, listCredentials, removeCredential, isPlausibleApiKey }
 import { isBareGeminiApiKeyMessage } from '../ai/key-input.js';
 import { verifyGeminiKey, getOutboundNetworkInfo, geminiRoute } from '../ai/providers/gemini.js';
 import { setKeySharing, setSharedDailyLimit, sharedPoolOverview } from '../ai/shared-pool.js';
-import { FLAGS, isFeatureEnabled, setFeatureFlag } from '../features/flags.js';
+import { FLAGS, isFeatureEnabled, setFeatureFlag, getModerationSettings } from '../features/flags.js';
 import { setQuotaExemption, listQuotaExemptions } from '../quotas/exemptions.js';
 import { getUsage } from '../quotas/manager.js';
 import { enqueueJob, PRIVATE_AI_JOB } from '../queue/repository.js';
 import { userPassesChannelGate, addRequiredChannel, removeRequiredChannel, listRequiredChannels, getChannelStats, recordChannelMemberUpdate, setRequiredChannelEnabled } from './channel-gate.js';
 import { getTelegramChannelButtonUrl } from './channel-links.js';
-import { startKeyboard, toneKeyboard, ownerKeyboard, ownerAiProvidersKeyboard, ownerAiModelsKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard, ownerTokenCapKeyboard, ownerTokenCapScopeKeyboard, groupToneIntensityKeyboard } from './keyboards.js';
+import { startKeyboard, toneKeyboard, ownerKeyboard, ownerModerationKeyboard, ownerAiProvidersKeyboard, ownerAiModelsKeyboard, groupSettingsKeyboard, apiKeyboard, memoryKeyboard, backKeyboard, ownerTokenCapKeyboard, ownerTokenCapScopeKeyboard, groupToneIntensityKeyboard } from './keyboards.js';
 import { esc, HTML } from './html.js';
 import * as T from './texts.js';
 import { getPrivateChatAccess } from '../private-mode/service.js';
@@ -565,6 +565,37 @@ async function ownerAiProviderModelsScreen(provider, page = 0, notice = '') {
   };
 }
 
+const MODERATION_TOGGLES = Object.freeze({
+  system: { flag: FLAGS.MODERATION_SYSTEM, property: 'systemEnabled', label: 'کل سیستم نظارت' },
+  insults: { flag: FLAGS.MODERATION_INSULTS, property: 'targetedInsultsEnabled', label: 'تشخیص توهین و فحاشی هدفمند' },
+  repeat: { flag: FLAGS.MODERATION_REPEAT_SPAM, property: 'repeatSpamEnabled', label: 'تشخیص پیام تکراری' },
+  warnings: { flag: FLAGS.MODERATION_WARNINGS, property: 'warningsEnabled', label: 'ارسال اخطار' },
+  mutes: { flag: FLAGS.MODERATION_AUTO_MUTES, property: 'automaticMutesEnabled', label: 'سکوت خودکار' }
+});
+
+async function ownerModerationScreen() {
+  const settings = await getModerationSettings();
+  const status = (enabled) => enabled ? 'روشن' : 'خاموش';
+  return {
+    text: [
+      '<b>🛡 مدیریت ضداسپم و رفتار کاربران</b>',
+      '',
+      `کل سیستم: <b>${status(settings.systemEnabled)}</b>`,
+      `تشخیص توهین و فحاشی هدفمند: <b>${status(settings.targetedInsultsEnabled)}</b>`,
+      `تشخیص پیام تکراری: <b>${status(settings.repeatSpamEnabled)}</b>`,
+      `ارسال اخطار: <b>${status(settings.warningsEnabled)}</b>`,
+      `سکوت خودکار: <b>${status(settings.automaticMutesEnabled)}</b>`,
+      '',
+      settings.systemEnabled
+        ? 'سیستم نظارت فعاله؛ گزینه‌های جزئی مستقل از هم کار می‌کنن.'
+        : '🔕 سیستم اصلی خاموشه؛ هیچ بررسی ضداسپم یا سابقه‌خوانی/تنبیه انجام نمی‌شه.',
+      '',
+      'این تنظیمات سراسری‌اند و فقط مالک اصلی می‌تونه تغییرشون بده.'
+    ].join('\\n'),
+    keyboard: ownerModerationKeyboard(settings)
+  };
+}
+
 export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
   bot.use(async (ctx, next) => {
     if (ctx.from?.id) await ensureUser(ctx.from);
@@ -882,6 +913,23 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
       return ctx.editMessageText(body, { ...HTML, reply_markup: replyMarkup });
     };
     if (action === 'menu') return show(T.ownerDashboardText(await ownerDashboard()));
+    if (action === 'moderation') {
+      if (data === 'owner:moderation') {
+        const screen = await ownerModerationScreen();
+        return show(screen.text, screen.keyboard);
+      }
+      const match = data.match(/^owner:moderation:toggle:(system|insults|repeat|warnings|mutes)$/);
+      if (!match) return show('گزینه نظارت معتبر نیست.');
+      const setting = MODERATION_TOGGLES[match[1]];
+      const current = await getModerationSettings();
+      await setFeatureFlag({
+        actorId: ctx.from.id,
+        name: setting.flag,
+        enabled: !current[setting.property]
+      });
+      const screen = await ownerModerationScreen();
+      return show(screen.text, screen.keyboard);
+    }
     if (action === 'tokencap') {
       const caps = await getAiTokenCaps();
       if (data === 'owner:tokencap:menu') return show('<b>🧮 سقف خروجی AI</b>\n\nمقدار مستقل برای پاسخ‌های خصوصی و گروهی انتخاب کن. این سقف حداکثر توکن خروجی هر درخواست است، نه سهمیه روزانه.', ownerTokenCapScopeKeyboard(caps));
@@ -1022,13 +1070,32 @@ export function registerHandlers(bot, { verifyKey = verifyGeminiKey } = {}) {
     if (ctx.message.text && isBareGeminiApiKeyMessage(ctx.message.text)) return handleApiKey(ctx, ctx.message.text, verifyKey);
     if (ctx.message.text?.startsWith('/')) return;
     if (!ctx.from || ctx.from.is_bot) return;
-    const addressedToBot = isAddressingAlfredo(ctx.message, bot.botInfo?.username, bot.botInfo?.id);
-    const directed = privateChat(ctx) || addressedToBot;
-    const targeted = isTargetedInsult(text, { addressedToBot, privateChat: privateChat(ctx) }) || (directed && isArgumentBait(text));
-    const moderation = await checkTargetedSpam({ chatId: ctx.chat.id, userId: ctx.from.id, targeted, repeatText: directed ? text : null });
-    if (moderation.action === 'silent') return;
-    if (moderation.action === 'warn') return ctx.reply('بس دیگه، مغز منم ظرفیت داره!').catch(() => {});
-    if (moderation.action === 'mute') return ctx.reply('بس دیگه رفیق، این بحث داره دور خودش می‌چرخه! یه کم بعد برمی‌گردم.').catch(() => {});
+    const moderationSettings = await getModerationSettings();
+    if (moderationSettings.systemEnabled) {
+      const addressedToBot = isAddressingAlfredo(ctx.message, bot.botInfo?.username, bot.botInfo?.id);
+      const directed = privateChat(ctx) || addressedToBot;
+      const targeted = moderationSettings.targetedInsultsEnabled
+        && (isTargetedInsult(text, { addressedToBot, privateChat: privateChat(ctx) })
+          || (directed && isArgumentBait(text)));
+      const moderation = await checkTargetedSpam({
+        chatId: ctx.chat.id,
+        userId: ctx.from.id,
+        targeted,
+        repeatText: moderationSettings.repeatSpamEnabled && directed ? text : null,
+        warningsEnabled: moderationSettings.warningsEnabled,
+        autoMuteEnabled: moderationSettings.automaticMutesEnabled
+      });
+      if (moderation.action === 'silent') return;
+      if (moderation.action === 'warn') {
+        if (moderationSettings.warningsEnabled) return ctx.reply('بس دیگه، مغز منم ظرفیت داره!').catch(() => {});
+      }
+      if (moderation.action === 'mute') {
+        if (moderationSettings.warningsEnabled) {
+          return ctx.reply('بس دیگه رفیق، این بحث داره دور خودش می‌چرخه! یه کم بعد برمی‌گردم.').catch(() => {});
+        }
+        return;
+      }
+    }
     await ensureUser(ctx.from);
     if (ctx.chat.type === 'private') return handlePrivateText(ctx, text);
     return handleGroupText(ctx, text, bot.botInfo);
