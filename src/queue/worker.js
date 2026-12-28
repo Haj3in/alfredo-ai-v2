@@ -110,6 +110,32 @@ async function ownerAiUnavailableNotice({ userId, chatType, error }) {
   ].join('\n');
 }
 
+const MAX_PRIVATE_IMAGE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_PRIVATE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
+
+async function downloadPrivateTelegramImage(bot, image) {
+  const fileId = String(image?.fileId || '');
+  if (!fileId || fileId.length > 512) throw Object.assign(new Error('Invalid image reference'), { code: 'INVALID_IMAGE' });
+  const file = await bot.api.getFile(fileId);
+  if (!file?.file_path || (file.file_size && file.file_size > MAX_PRIVATE_IMAGE_BYTES)) {
+    throw Object.assign(new Error('Image exceeds the private vision size limit'), { code: 'IMAGE_TOO_LARGE' });
+  }
+  const mimeType = ALLOWED_PRIVATE_IMAGE_TYPES.has(String(image.mimeType).toLowerCase()) ? String(image.mimeType).toLowerCase() : 'image/jpeg';
+  const url = `https://api.telegram.org/file/bot${env.botToken}/${file.file_path}`;
+  let response;
+  try {
+    response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  } catch {
+    throw Object.assign(new Error('Telegram image download failed'), { code: 'IMAGE_DOWNLOAD_FAILED' });
+  }
+  if (!response.ok) throw Object.assign(new Error('Telegram image download failed'), { code: 'IMAGE_DOWNLOAD_FAILED' });
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (!buffer.length || buffer.length > MAX_PRIVATE_IMAGE_BYTES) {
+    throw Object.assign(new Error('Image exceeds the private vision size limit'), { code: 'IMAGE_TOO_LARGE' });
+  }
+  return { mimeType, data: buffer.toString('base64') };
+}
+
 export async function processAiReply(bot, payload) {
   const { message, userId, chatId, chatType, messageText } = payload;
   const isPrivateProfile = payload.profile === 'private';
@@ -138,6 +164,14 @@ export async function processAiReply(bot, payload) {
   const memoryEnabled = chatType === 'private' || groupSettings?.memory_enabled !== false;
   const messages = await buildConversationMessages({ chat: message.chat, userId, userText: messageText, personality, memoryEnabled, profile, grant: payload.grant });
   if (chatType === 'private') messages.splice(1, 0, { role: 'system', content: memoryLearningInstruction() });
+  if (isPrivateProfile && payload.image) {
+    const image = await downloadPrivateTelegramImage(bot, payload.image);
+    const userMessage = messages.at(-1);
+    userMessage.content = [
+      ...(String(userMessage.content || '').trim() ? [{ text: String(userMessage.content).slice(0, 5000) }] : [{ text: 'لطفاً تصویر پیوست‌شده را با دقت تحلیل کن.' }]),
+      { type: 'image', mimeType: image.mimeType, data: image.data }
+    ];
+  }
   const tokenCaps = await getAiTokenCaps();
   const maxOutputTokens = chatType === 'private' ? tokenCaps.private : (mode === 'auto' ? Math.min(tokenCaps.group, 128) : tokenCaps.group);
   // Match Stage 35's Gemini-only group limits; private chats and hosted providers keep their existing caps.
@@ -152,7 +186,7 @@ export async function processAiReply(bot, payload) {
       userOverride: userSettings.daily_limit_override,
       groupOverride: groupSettings?.daily_limit_override,
       memberGroupOverride: groupSettings?.member_daily_limit_override,
-      estimatedTokens: Math.ceil(messages.reduce((n, item) => n + String(item.content || '').length, 0) / 4) + Math.max(maxOutputTokens, geminiMaxOutputTokens || 0)
+      estimatedTokens: Math.ceil(messages.reduce((n, item) => n + (typeof item.content === 'string' ? item.content.length : JSON.stringify(item.content).length), 0) / 4) + (payload.image ? 1024 : 0) + Math.max(maxOutputTokens, geminiMaxOutputTokens || 0)
     });
   } catch (error) {
     if (error.code === 'QUOTA_EXCEEDED') {
