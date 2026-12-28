@@ -1119,3 +1119,13 @@ Migration اولیه در migrations/001_initial_schema.sql است. جدول‌�
 - **Limits:** Research Mode در این فاز موتور وب‌گردی نیست و مدل نباید ادعای جست‌وجوی انجام‌نشده کند. محدودیت‌های Provider قابل دور زدن نیستند.
 - **Validation:** تست‌های جدید اضافه شدند؛ اجرای CI روی PR لازم است. این محیط امکان اجرای محلی تست Node/PostgreSQL پروژه را ندارد.
 - **Deploy:** NOT DEPLOYED — PR همچنان Draft و بدون merge باقی می‌ماند.
+
+
+## 2026-12-28 — ChatGPT — Private Mode فاز ۳ (حافظه خصوصی)
+
+- **Status:** IMPLEMENTED ON FEATURE BRANCH; awaiting CI and review
+- **Scope:** خواندن حافظه بلندمدت، خلاصه گفتگو و تاریخچه خصوصی اکنون با همان grant معتبر و advisory shared lock بررسی می‌شود؛ لغو دسترسی بین enqueue و خواندن context مانع خواندن داده خصوصی توسط job قدیمی می‌شود.
+- **Files:** `src/memory/repository.js`, `src/memory/context.js`, `src/queue/worker.js`, `src/bot/handlers.js`, `tests/integration.test.js`.
+- **Existing behavior retained:** حافظه خصوصی و عمومی همچنان scope جدا دارند؛ /remember، /memory، /forget و /clearhistory در محدوده پروفایل فعال عمل می‌کنند؛ لغو دسترسی داده‌ها را حذف نمی‌کند.
+- **Tests:** تست integration برای رد خواندن با grant نامعتبر/تهی و پذیرش grant معتبر اضافه شد. اجرای CI روی آخرین commit لازم است.
+- **Deploy:** NOT DEPLOYED — PR همچنان Draft و بدون merge باقی می‌ماند.
