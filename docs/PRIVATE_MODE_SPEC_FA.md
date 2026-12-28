@@ -139,3 +139,12 @@ Private Mode باید دارای scope مستقل باشد؛ تاریخچه و �
 - تلاش مدل‌ها به ترتیب انتخاب‌شده انجام می‌شود؛ در صورت شکست یک مدل، مدل بعدی امتحان می‌شود. کلیدهای شخصی/سیستمی موجود همچنان منبع اعتبارنامه‌اند؛ این مرحله Provider جدید یا ورود کلید OpenRouter/ManageIt برای محتوای خصوصی اضافه نمی‌کند.
 - Migration افزایشی `008_private_model_manager.sql` ستون‌های مدل خصوصی را اضافه می‌کند؛ مقدار پیش‌فرض fallback خالی است.
 - این مرحله هنوز داشبورد مصرف/هزینه، انتخاب Provider خصوصی، refresh خودکار کاتالوگ مدل‌ها و تشخیص خودکار مدل‌های ناسازگار را شامل نمی‌شود.
+
+
+## Image-based research enhancement (Phase 5/6 follow-up)
+
+- Gemini Vision already receives the private Telegram image as inline image data.
+- Web grounding is enabled only when the accompanying text/caption explicitly asks for research, sources, identification with external lookup, or price/brand/model discovery.
+- Ordinary requests such as «این عکس رو تحلیل کن» and «این چیه؟» remain vision-only; the image itself does not silently trigger a web search.
+- Examples that trigger image-based research: «این محصول رو از روی عکس شناسایی کن و قیمتش رو پیدا کن» and «برای این تصویر منبع معتبر پیدا کن».
+- Image research still uses Gemini Google Search grounding, so source coverage, model support, and Google quota/region availability apply. It is not a reverse-image-search engine and cannot guarantee identification from a low-quality or ambiguous image.
