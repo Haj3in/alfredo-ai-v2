@@ -55,10 +55,13 @@ export function startConversationMute(previous, now = new Date()) {
   };
 }
 
-export function advanceTargetedState(previous, targeted, now = new Date()) {
+export function advanceTargetedState(previous, targeted, now = new Date(), {
+  autoMuteEnabled = true,
+  warningsEnabled = true
+} = {}) {
   const time = now.getTime();
   const timestamp = (value) => value ? new Date(value).getTime() : 0;
-  if (timestamp(previous?.muted_until) > time) return { action: 'silent', state: previous };
+  if (autoMuteEnabled && timestamp(previous?.muted_until) > time) return { action: 'silent', state: previous };
   if (!targeted) return { action: 'allow', state: null };
   const reset = !previous || time - timestamp(previous.window_started_at) >= WINDOW_MS;
   const state = {
@@ -71,7 +74,8 @@ export function advanceTargetedState(previous, targeted, now = new Date()) {
     muted_until: null
   };
   if (state.targeted_count >= CONVERSATION_THRESHOLD) {
-    return startConversationMute(state, now);
+    if (autoMuteEnabled) return startConversationMute(state, now);
+    if (warningsEnabled && !state.warned) return { action: 'warn', state: { ...state, warned: true } };
   }
   return { action: 'allow', state };
 }

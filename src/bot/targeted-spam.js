@@ -3,10 +3,18 @@ import { createHash } from 'node:crypto';
 import { advanceTargetedState, advanceRepeatWindow, repeatFingerprintText, startConversationMute, CONVERSATION_THRESHOLD } from './targeted-spam-policy.js';
 export { isTargetedInsult, isArgumentBait } from './targeted-spam-policy.js';
 
-export async function checkTargetedSpam({ chatId, userId, targeted, repeatText = null }) {
+export async function checkTargetedSpam({
+  chatId,
+  userId,
+  targeted,
+  repeatText = null,
+  warningsEnabled = true,
+  autoMuteEnabled = true
+}) {
   const repeatValue = repeatFingerprintText(repeatText);
   const repeatHash = repeatValue ? createHash('sha256').update(repeatValue).digest('hex') : null;
   if (!targeted && repeatText === null) {
+    if (!autoMuteEnabled) return { action: 'allow' };
     const result = await pool.query(
       'SELECT muted_until FROM targeted_conversation_mutes WHERE chat_id=$1 AND user_id=$2 AND muted_until > now()',
       [chatId, userId]
@@ -22,11 +30,25 @@ export async function checkTargetedSpam({ chatId, userId, targeted, repeatText =
       'SELECT * FROM targeted_conversation_mutes WHERE chat_id=$1 AND user_id=$2 FOR UPDATE', [chatId, userId]
     );
     const previous = result.rows[0];
-    if (previous.muted_until && new Date(previous.muted_until).getTime() > Date.now()) return { action: 'silent' };
+    if (autoMuteEnabled && previous.muted_until && new Date(previous.muted_until).getTime() > Date.now()) {
+      return { action: 'silent' };
+    }
     const repeat = advanceRepeatWindow(previous, repeatHash);
-    const decision = repeat.repeat_count >= CONVERSATION_THRESHOLD
-      ? startConversationMute(previous)
-      : advanceTargetedState(previous, Boolean(targeted));
+    let decision;
+    if (repeat.repeat_count >= CONVERSATION_THRESHOLD) {
+      if (autoMuteEnabled) {
+        decision = startConversationMute(previous);
+      } else if (warningsEnabled && !previous.warned) {
+        decision = { action: 'warn', state: { ...previous, warned: true } };
+      } else {
+        decision = { action: 'allow', state: previous };
+      }
+    } else {
+      decision = advanceTargetedState(previous, Boolean(targeted), new Date(), {
+        autoMuteEnabled,
+        warningsEnabled
+      });
+    }
     if (decision.state && decision.action !== 'silent') {
       const s = decision.state;
       await client.query(
