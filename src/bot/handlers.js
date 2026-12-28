@@ -591,7 +591,7 @@ async function ownerModerationScreen() {
         : '🔕 سیستم اصلی خاموشه؛ هیچ بررسی ضداسپم یا سابقه‌خوانی/تنبیه انجام نمی‌شه.',
       '',
       'این تنظیمات سراسری‌اند و فقط مالک اصلی می‌تونه تغییرشون بده.'
-    ].join('\\n'),
+    ].join('\n'),
     keyboard: ownerModerationKeyboard(settings)
   };
 }
