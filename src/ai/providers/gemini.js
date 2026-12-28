@@ -71,7 +71,7 @@ export async function getOutboundNetworkInfo({ fetchImpl = fetch, timeoutMs = 60
   }
 }
 
-export function buildGeminiRequestBody(messages, { maxTokens = 700, temperature = 0.85 } = {}) {
+export function buildGeminiRequestBody(messages, { maxTokens = 700, temperature = 0.85, enableGoogleSearch = false } = {}) {
   const systemText = [];
   const contents = [];
 
@@ -112,6 +112,7 @@ export function buildGeminiRequestBody(messages, { maxTokens = 700, temperature 
   if (systemText.length) {
     body.systemInstruction = { parts: [{ text: systemText.join('\n\n') }] };
   }
+  if (enableGoogleSearch) body.tools = [{ google_search: {} }];
   return body;
 }
 
@@ -343,7 +344,8 @@ export async function requestGemini({
   timeoutMs = 25000,
   maxTokens = 700,
   fetchImpl = fetch,
-  route = geminiRoute()
+  route = geminiRoute(),
+  enableGoogleSearch = false
 }) {
   const selectedModel = String(model || DEFAULT_MODEL);
   if (!/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(selectedModel)) {
@@ -363,7 +365,7 @@ export async function requestGemini({
         ...route.headers
       },
       ...route.options,
-      body: JSON.stringify(buildGeminiRequestBody(messages, { maxTokens })),
+      body: JSON.stringify(buildGeminiRequestBody(messages, { maxTokens, enableGoogleSearch })),
       signal: AbortSignal.timeout(timeoutMs)
     });
   } catch (error) {
@@ -386,11 +388,26 @@ export async function requestGemini({
   const data = await response.json();
   const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
   const parts = candidates[0]?.content?.parts || [];
-  const answer = parts
+  let answer = parts
     .filter((part) => !part?.thought && typeof part?.text === 'string')
     .map((part) => part.text)
     .join('')
     .trim();
+
+  const grounding = candidates[0]?.groundingMetadata || {};
+  const sources = (Array.isArray(grounding.groundingChunks) ? grounding.groundingChunks : [])
+    .map((chunk) => chunk?.web)
+    .filter((web) => typeof web?.uri === 'string' && /^https?:\/\//i.test(web.uri))
+    .map((web) => ({ title: String(web.title || web.uri).trim().slice(0, 180), uri: web.uri }))
+    .filter((source, index, all) => all.findIndex((item) => item.uri === source.uri) === index)
+    .slice(0, 8);
+  const searchQueries = Array.isArray(grounding.webSearchQueries)
+    ? grounding.webSearchQueries.map((query) => String(query).trim()).filter(Boolean).slice(0, 5)
+    : [];
+  if (sources.length) {
+    answer += '\n\nمنابع وب (Google Search):\n' + sources.map((source, index) => `${index + 1}. ${source.title}\n${source.uri}`).join('\n');
+  }
+  if (searchQueries.length) answer += '\n\nعبارت‌های جست‌وجو: ' + searchQueries.join('؛ ');
 
   if (!answer) {
     throw new ProviderError('Gemini returned no text candidate', {
