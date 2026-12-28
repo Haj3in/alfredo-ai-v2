@@ -55,3 +55,46 @@ test('isolated incidents and expired windows do not escalate', () => {
   assert.equal(later.state.targeted_count, 1);
   assert.equal(advanceTargetedState(later.state, false, new Date(+start + 62_000)).action, 'allow');
 });
+
+test('automatic mutes can be disabled while one warning is emitted per targeted window', () => {
+  let state;
+  const start = Date.parse('2026-12-28T11:00:00Z');
+  for (let count = 0; count < 6; count++) {
+    const result = advanceTargetedState(state, true, new Date(start + count * 1000), {
+      autoMuteEnabled: false,
+      warningsEnabled: true
+    });
+    assert.equal(result.action, 'allow');
+    state = result.state;
+  }
+  const warning = advanceTargetedState(state, true, new Date(start + 6000), {
+    autoMuteEnabled: false,
+    warningsEnabled: true
+  });
+  assert.equal(warning.action, 'warn');
+  assert.equal(warning.state.warned, true);
+  const afterWarning = advanceTargetedState(warning.state, true, new Date(start + 7000), {
+    autoMuteEnabled: false,
+    warningsEnabled: true
+  });
+  assert.equal(afterWarning.action, 'allow');
+});
+
+test('turning off warnings and automatic mutes prevents both actions', () => {
+  let state;
+  const start = Date.parse('2026-12-28T12:00:00Z');
+  for (let count = 0; count < 7; count++) {
+    const result = advanceTargetedState(state, true, new Date(start + count * 1000), {
+      autoMuteEnabled: false,
+      warningsEnabled: false
+    });
+    assert.equal(result.action, 'allow');
+    state = result.state;
+  }
+  const result = advanceTargetedState(state, true, new Date(start + 8000), {
+    autoMuteEnabled: false,
+    warningsEnabled: false
+  });
+  assert.equal(result.action, 'allow');
+  assert.equal(result.state.muted_until, null);
+});
